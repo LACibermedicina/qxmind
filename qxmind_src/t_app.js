@@ -1,0 +1,54 @@
+const fs=require('fs');const src=fs.readFileSync('bundle.js','utf8');
+const L={};const app={innerHTML:''};const mem={};
+const elStub=()=>({style:{},dataset:{},classList:{add(){},remove(){},toggle(){}},append(){},appendChild(){},remove(){},querySelector(){return null},querySelectorAll(){return[]},addEventListener(){},setAttribute(){},getBoundingClientRect(){return{width:640,height:360}},getContext(){return null}});
+global.document={getElementById:id=>id==='app'?app:null,addEventListener:(t,f)=>{(L[t]=L[t]||[]).push(f)},createElement:elStub,querySelector:()=>null,querySelectorAll:()=>[],documentElement:{dataset:{},lang:''},head:{appendChild(){}},body:{append(){}},fullscreenElement:null};
+global.window=global;global.addEventListener=(t,f)=>{L['w'+t]=f};global.removeEventListener=()=>{};global.location={hash:'',href:'http://x/'};
+Object.defineProperty(global,'navigator',{value:{language:'pt-BR',clipboard:{writeText:()=>Promise.resolve()}},configurable:true});
+global.localStorage={getItem:k=>k in mem?mem[k]:null,setItem:(k,v)=>{mem[k]=String(v)},removeItem:k=>{delete mem[k]}};
+global.matchMedia=()=>({matches:false});global.requestAnimationFrame=()=>0;global.devicePixelRatio=1;global.URL.createObjectURL=()=>'blob:x';global.URL.revokeObjectURL=()=>{};
+global.setInterval=()=>0;const realST=setTimeout;
+new Function(src)();
+const sleep=ms=>new Promise(r=>realST(r,ms));let bad=0;const ok=(c,l,x)=>{console.log((c?'  OK   ':'  FALHA ')+l+(x?' '+x:''));if(!c)bad++};
+const clean=h=>!/undefined|\[object|NaN/.test(h);
+(async()=>{await sleep(2500);const M=window.__m3d;
+ await M.render();ok(app.innerHTML.includes('QXMind')&&app.innerHTML.includes('data-form="login"'),'tela de login sem sessão');
+ await M.doLogin('admin@qxmind.demo','senha-errada');ok(!M.auth.user,'senha errada é recusada');
+ await M.doLogin('admin@qxmind.demo','demo1234');ok(M.auth.user&&M.auth.user.role==='admin','login do administrador (PBKDF2 + JWT)');
+ ok(!!mem['m3d.session']&&mem['m3d.session'].includes('.'),'sessão JWT guardada criptografada (AES-GCM): '+mem['m3d.session'].slice(0,24)+'…');
+ const goto=async h=>{location.hash=h;await M.render();return app.innerHTML};
+ let h=await goto('#/');const bad0=h.match(/.{30}(undefined|\[object|NaN).{30}/);ok(h.includes('class="grid"')&&h.includes('Aula: neuronavega')&&clean(h),'galeria inicial com cartões',bad0&&bad0[0]);
+ ok((h.match(/class="card"/g)||[]).length===12&&h.includes('data-act="page"'),'paginação (12 por página)');
+ ok(h.includes('Selo ✓')&&h.includes('Sem selo')&&h.includes('Selo revogado'),'selos presente/ausente/revogado nos cartões');
+ ok(h.includes('Privado'),'vídeo privado visível ao administrador');
+ M.S.F.seal='none';h=await goto('#/');ok(h.includes('Laminectomia')&&!h.includes('Clipagem de aneurisma da')&&clean(h),'filtro: sem selo');
+ M.S.F.seal='all';M.S.F.type='comp';h=await goto('#/');ok(h.includes('ruptura intraoperatória')&&!h.includes('Craniotomia pterional: passo'),'filtro por tipo: complicação e resgate');
+ M.S.F.type='';M.S.F.sub='onc';M.S.F.tag='meningioma';h=await goto('#/');ok((h.match(/class="card"/g)||[]).length===1&&h.includes('parassagital'),'filtros combinados: subárea + tag');
+ M.S.F.sub='';M.S.F.tag='';M.S.F.level=2;h=await goto('#/');ok(!h.includes('Clipagem de aneurisma da artéria')&&h.includes('Derivação ventriculoperitoneal'),'filtro por complexidade');M.S.F.level=0;
+ M.S.F.vis='private';h=await goto('#/');ok((h.match(/class="card"/g)||[]).length===1,'filtro por visibilidade');M.S.F.vis='all';
+ h=await goto('#/search/'+encodeURIComponent('sangramento do aneurisma'));ok(h.includes('Clipagem de aneurisma')&&h.includes('data-go="watch/v2?t='),'busca semântica com salto para o tempo');
+ h=await goto('#/watch/v2');ok(h.includes('id="phost"')&&h.includes('id="gate"')&&clean(h),'página do vídeo com portal de aviso médico (gate)');
+ ok(h.includes('Selo de autenticidade')&&h.includes('Verificar arquivo')&&h.includes('Controle proximal')===false,'painel do selo e verificação');
+ const v2=M.allVideos().find(v=>v.id==='v2');for(const tab of['steps','tr','ai','cm','comp','flow','int']){const x=M.tabContent[tab](v2).s;ok(x.length>50&&clean(x),'aba "'+tab+'" renderiza');}
+ ok(M.tabContent.steps(v2).s.includes('Exposição e controle proximal')&&M.tabContent.int(v2).s.includes('Aneurisma de colo largo'),'etapas e pontos de decisão do vídeo');
+ M.S.askq='Como proteger o nervo facial?';const v1=M.allVideos().find(v=>v.id==='v1');ok(M.tabContent.ai(v1).s.includes('nervo facial'),'Ask This Video responde pela transcrição');
+ M.S.aiq='fresagem';ok(M.tabContent.ai(v1).s.includes('Fresagem'),'busca semântica dentro do vídeo');M.S.sum='v1';ok(M.tabContent.ai(v1).s.includes('Pontos-chave'),'resumo automático');
+ h=await goto('#/graph/v2');ok(h.includes('id="gcv"')&&h.includes('Resumo do fluxograma')&&h.includes('Pré-requisito')&&clean(h),'página do grafo 3D com legenda');
+ ok(M.flowSummary(v2).s.includes('Antes de assistir')&&M.flowSummary(v2).s.includes('Se algo der errado'),'resumo do fluxograma por contexto do procedimento');
+ const n0=M.DB.edges.length;M.ACT.addedge&&0;
+ h=await goto('#/sim');ok(h.includes('Simulador de complicações')&&h.includes('Ruptura intraoperatória'),'simulador: lista de cenários');
+ h=await goto('#/protocol');ok(h.includes('Protocolos')&&clean(h),'página de protocolos');M.S.pq='1. Craniotomia sobre o seio sagital\n2. Clipagem do aneurisma';h=await goto('#/protocol');ok(h.includes('ponto crítico')&&h.includes('Se ocorrer'),'protocolo com ramificações e pontos críticos');
+ h=await goto('#/upload');ok(h.includes('Publicar')&&h.includes('Arquivo e análise')&&h.includes('Revisar e publicar'),'assistente de publicação em 2 etapas');
+ for(const r of ['playlists','favorites','history','following','author/a1','admin/settings','admin/users','admin/seals','admin/kb']){h=await goto('#/'+r);ok(clean(h)&&h.length>800,'rota '+r)}
+ h=await goto('#/admin/settings');ok(h.includes('Transcrição dos vídeos')&&h.includes('Somente entrada descritiva')&&h.includes('Exigir aviso médico'),'configurações do administrador (transcrição, políticas)');
+ h=await goto('#/admin/kb');ok(h.includes('Níveis de complexidade')&&h.includes('Ruptura intraoperatória do aneurisma'),'edição da base de complicações e níveis');
+ // permissões
+ M.ACT.logout();await M.doLogin('interno@qxmind.demo','demo1234');ok(M.auth.user.role==='intern','login do interno');
+ h=await goto('#/');ok(!h.includes('href="#/upload"')&&!h.includes('Configurações'),'interno: sem botão Publicar nem menu admin');
+ M.S.F.vis='all';ok(!h.includes('Laminectomia descompressiva cervical'),'interno não vê vídeo privado');
+ h=await goto('#/upload');ok(h.includes('não tem permissão'),'interno não pode publicar');h=await goto('#/admin/settings');ok(h.includes('não tem permissão'),'interno não acessa administração');
+ h=await goto('#/watch/v9');ok(h.includes('Não encontrado'),'vídeo privado inacessível por URL');
+ M.ACT.logout();await M.doLogin('helena@qxmind.demo','demo1234');h=await goto('#/');ok(h.includes('href="#/upload"'),'autor médico vê o botão Publicar');h=await goto('#/graph');ok(M.tabContent.int(v2).s.includes('data-act="editdec"'),'autor edita pontos de decisão');
+ // i18n
+ const lg=L.change.find(f=>0);const sel={id:'lg',value:'en',dataset:{},closest:()=>null,hasAttribute:()=>false};L.change.forEach(f=>f({target:sel}));await sleep(50);h=await goto('#/');ok(h.includes('Surgical')||h.includes('Neurosurgery')||h.includes('Search videos'),'idioma EN aplicado');
+ sel.value='es';L.change.forEach(f=>f({target:sel}));await sleep(50);h=await goto('#/');ok(h.includes('Neurocirugía')&&h.includes('Buscar vídeos'),'idioma ES aplicado');sel.value='pt';L.change.forEach(f=>f({target:sel}));await sleep(50);
+ console.log(bad?bad+' FALHAS':'APP OK');process.exit(bad?1:0)})().catch(e=>{console.error('ERRO',e);process.exit(2)});

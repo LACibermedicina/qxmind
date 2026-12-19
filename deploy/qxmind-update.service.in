@@ -1,0 +1,8 @@
+[Unit]
+Description=QXMind — atualização a partir do repositório oficial
+After=network-online.target
+StartLimitIntervalSec=0
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/qxmind-update request
+TimeoutStartSec=900

@@ -1,0 +1,7 @@
+__pycache__
+*.pyc
+data
+.git
+node_modules
+apps
+*.zip

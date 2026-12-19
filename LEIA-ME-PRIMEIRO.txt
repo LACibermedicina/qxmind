@@ -1,0 +1,10 @@
+QXMIND 2.0.0 — PACOTE DE INSTALAÇÃO
+
+1) Descompacte e entre na pasta:        unzip qxmind-install-package.zip && cd qxmind
+2) VPS Ubuntu/Debian (recomendado):     sudo ./deploy-vps.sh --email voce@seudominio.com.br
+   Outro Linux com domínio:              sudo ./install.sh --domain qxmind.seudominio.com.br --email voce@seudominio.com.br --nginx --tls
+   Sem domínio / só para testar:         ./install.sh --no-systemd
+3) Abra o endereço mostrado no final, digite o CÓDIGO DE INSTALAÇÃO e siga o assistente.
+   Ele analisa o servidor, instala o que faltar, cria o administrador e termina com o CERTIFICADO de prontidão.
+
+Detalhes, contêiner (Docker), Windows, backup e restauração: INSTALL.md

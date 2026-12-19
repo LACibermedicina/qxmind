@@ -1,0 +1,5 @@
+const fs=require('fs');eval(fs.readFileSync('data.js','utf8')+fs.readFileSync('ai.js','utf8')+fs.readFileSync('player.js','utf8')+';globalThis.P={VIDEOS,drawScene,drawDesc,prep,geom};');
+let calls=0;const ctx=new Proxy({},{get:(t,k)=>{if(k==='measureText')return s=>({width:String(s).length*6});if(k==='createLinearGradient'||k==='createRadialGradient')return()=>({addColorStop(){}});return(...a)=>{calls++}},set:()=>true});
+let n=0,err=null;try{for(const v of P.VIDEOS){P.prep(v);for(const f of [0,.2,.5,.8,.999]){P.drawScene(ctx,640,360,v,v.dur*f,{overlay:true,sub:true,seal:v.seal!=='none',stepLabel:'Etapa'});n++}}
+ const d={id:'dx',kind:'desc',dur:60,seed:5,motif:'brain',steps:[{title:'Passo um de teste com texto longo para quebrar linha',w:1,lines:['Primeira linha','Segunda linha'],tips:['uma dica'],pit:[],ov:[]},{title:'Passo dois',w:1,lines:['x'],tips:[],pit:[],ov:[]}],tr:[]};P.prep(d);for(const f of [0,.4,.9]){P.drawDesc(ctx,640,360,d,d.dur*f,{seal:true});n++}}catch(e){err=e}
+console.log('quadros desenhados:',n,'| chamadas de canvas:',calls,'| erro:',err&&err.stack);process.exit(err?1:0);

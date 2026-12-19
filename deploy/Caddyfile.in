@@ -1,0 +1,14 @@
+# Alternativa ao nginx: Caddy obtém e renova o HTTPS sozinho.
+@@DOMAIN@@ {
+    encode zstd gzip
+    request_body {
+        max_size 20GB
+    }
+    reverse_proxy 127.0.0.1:@@PORT@@ {
+        flush_interval -1
+        transport http {
+            read_timeout 1h
+            write_timeout 1h
+        }
+    }
+}

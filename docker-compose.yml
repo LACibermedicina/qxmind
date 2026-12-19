@@ -1,0 +1,19 @@
+# docker compose up -d     →  abra http://localhost:8080
+# Para instalar sozinho na primeira subida (sem navegador), preencha as variáveis abaixo (e remova a senha depois).
+services:
+  qxmind:
+    build: .
+    container_name: qxmind
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"        # publique por um proxy com HTTPS
+    volumes:
+      - qxmind-data:/data
+    environment:
+      VSI_ADMIN_EMAIL: ""            # ex.: admin@suaempresa.com.br
+      VSI_ADMIN_PASSWORD: ""         # 10+ caracteres
+      VSI_ADMIN_NAME: "Administrador"
+      VSI_SITE_NAME: "QXMind"
+      VSI_BASE_URL: ""               # ex.: https://selos.suaempresa.com.br
+volumes:
+  qxmind-data:

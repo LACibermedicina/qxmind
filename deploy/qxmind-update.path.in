@@ -1,0 +1,6 @@
+[Unit]
+Description=QXMind — atende o botão Atualizar do painel
+[Path]
+PathExists=@@DATA@@/update/request
+[Install]
+WantedBy=multi-user.target

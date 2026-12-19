@@ -1,0 +1,12 @@
+{
+  "appId": "br.com.m3d.qxmind",
+  "appName": "QXMind",
+  "webDir": "www",
+  "server": { "androidScheme": "https", "iosScheme": "https" },
+  "android": { "allowMixedContent": false },
+  "ios": { "contentInset": "always" },
+  "plugins": {
+    "SplashScreen": { "launchShowDuration": 1200, "backgroundColor": "#2f7a70", "showSpinner": false },
+    "StatusBar": { "style": "DARK", "backgroundColor": "#2f7a70" }
+  }
+}

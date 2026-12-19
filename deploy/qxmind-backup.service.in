@@ -1,0 +1,10 @@
+[Unit]
+Description=QXMind — backup do banco e da chave dos selos
+
+[Service]
+Type=oneshot
+User=@@USER@@
+UMask=0077
+ExecStart=@@PY@@ @@PREFIX@@/vsi_server.py --backup @@BACKUPDIR@@ --data @@DATA@@
+# cópia externa (opcional): descomente e ajuste
+#ExecStartPost=/usr/bin/rsync -a @@BACKUPDIR@@/ backup@servidor-remoto:/backups/qxmind/

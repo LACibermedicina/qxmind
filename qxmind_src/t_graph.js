@@ -1,0 +1,11 @@
+const fs=require('fs');eval(fs.readFileSync('data.js','utf8')+fs.readFileSync('graph3d.js','utf8')+';globalThis.G={layout3d,projectPoint,distSeg,VIDEOS,EDGES};');
+const nodes=G.VIDEOS.map(v=>({id:v.id,lvl:v.lvl,label:v.title[0]})),edges=G.EDGES.map(e=>({a:e[0],b:e[1],type:e[2]}));
+G.layout3d(nodes,edges);const idx=Object.fromEntries(nodes.map(n=>[n.id,n]));
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);let ok=true;
+const finite=nodes.every(n=>isFinite(n.x)&&isFinite(n.y)&&isFinite(n.z));
+let minD=1e9;for(let i=0;i<nodes.length;i++)for(let j=i+1;j<nodes.length;j++)minD=Math.min(minD,dist(nodes[i],nodes[j]));
+const edgeAvg=edges.reduce((s,e)=>s+dist(idx[e.a],idx[e.b]),0)/edges.length,allAvg=(()=>{let s=0,n=0;for(let i=0;i<nodes.length;i++)for(let j=i+1;j<nodes.length;j++){s+=dist(nodes[i],nodes[j]);n++}return s/n})();
+console.log('finito:',finite,'| distância mínima:',minD.toFixed(1),'| aresta média:',edgeAvg.toFixed(1),'| média geral:',allAvg.toFixed(1));
+const p=G.projectPoint({x:0,y:0,z:0},0,0,1,600,400);console.log('centro projeta no meio:',Math.round(p.x)===300&&Math.round(p.y)===200);
+console.log('distSeg:',Math.abs(G.distSeg(5,5,0,0,10,0)-5)<1e-9);
+process.exit(finite&&minD>8&&edgeAvg<allAvg?0:1);

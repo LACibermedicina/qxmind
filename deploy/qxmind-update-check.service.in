@@ -1,0 +1,5 @@
+[Unit]
+Description=QXMind — procura novas versões
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/qxmind-update check

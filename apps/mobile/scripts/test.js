@@ -1,0 +1,12 @@
+'use strict';
+const assert = require('assert'), fs = require('fs'), path = require('path'), { apply } = require('./use-server');
+let n = 0; const ok = (c, m) => { assert(c, m); n++; console.log('  OK   ' + m); };
+const root = path.join(__dirname, '..'), cfg = JSON.parse(fs.readFileSync(path.join(root, 'capacitor.config.json'), 'utf8'));
+ok(cfg.appId === 'br.com.m3d.qxmind' && cfg.webDir === 'www', 'configuração Capacitor válida');
+ok(fs.existsSync(path.join(root, 'www', 'index.html')) && fs.readFileSync(path.join(root, 'www', 'index.html'), 'utf8').includes('native.js'), 'www/index.html (galeria offline) inclui a integração nativa');
+for (const f of ['icon-only.png', 'icon-foreground.png', 'icon-background.png', 'splash.png', 'splash-dark.png']) ok(fs.statSync(path.join(root, 'resources', f)).size > 1000, 'recurso gráfico ' + f);
+let c = apply(JSON.parse(JSON.stringify(cfg)), 'selos.empresa.com.br'); ok(c.server.url === 'https://selos.empresa.com.br/static/learn.html' && !c.server.cleartext, 'modo conectado com HTTPS');
+c = apply(JSON.parse(JSON.stringify(cfg)), 'http://192.168.0.10:8080'); ok(c.server.url === 'http://192.168.0.10:8080/static/learn.html' && c.server.cleartext === true, 'rede local HTTP habilita tráfego sem TLS só nesse caso');
+c = apply(c, '--bundled'); ok(!c.server.url && !('cleartext' in c.server), 'volta ao modo local');
+assert.throws(() => apply(JSON.parse(JSON.stringify(cfg)), 'javascript:alert(1)')); ok(true, 'endereço inválido é recusado');
+console.log('MOBILE OK (' + n + ' verificações)');

@@ -1,0 +1,5 @@
+# OPCIONAL: o instalador do navegador instala isto sozinho (em data/deps, sem root) quando faltar.
+# Use este arquivo se preferir instalar manualmente:
+opencv-python-headless
+numpy
+# Também é preciso ffmpeg (com ffprobe); o instalador baixa um binário estático se não houver root.

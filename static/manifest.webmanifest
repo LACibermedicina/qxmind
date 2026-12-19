@@ -1,0 +1,24 @@
+{
+  "name": "QXMind — Selos de autenticidade",
+  "short_name": "QXMind",
+  "description": "Emita, gerencie e verifique selos de autenticidade em vídeo.",
+  "id": "/",
+  "start_url": "/#/dash",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "lang": "pt-BR",
+  "background_color": "#f7faff",
+  "theme_color": "#1e6258",
+  "categories": ["productivity", "utilities"],
+  "icons": [
+    {"src": "/static/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "/static/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "/static/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ],
+  "shortcuts": [
+    {"name": "Verificar vídeo", "url": "/#/verify", "icons": [{"src": "/static/icons/icon-192.png", "sizes": "192x192"}]},
+    {"name": "Novo selo", "url": "/#/new", "icons": [{"src": "/static/icons/icon-192.png", "sizes": "192x192"}]},
+    {"name": "Galeria QXMind", "url": "/static/learn.html", "icons": [{"src": "/static/icons/icon-192.png", "sizes": "192x192"}]}
+  ]
+}

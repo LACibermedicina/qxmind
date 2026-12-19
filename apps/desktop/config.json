@@ -1,0 +1,8 @@
+{
+  "url": "http://127.0.0.1:8080/static/learn.html",
+  "adminUrl": "http://127.0.0.1:8080/",
+  "startLocalServer": false,
+  "serverDir": "../..",
+  "port": 8080,
+  "python": "python3"
+}

@@ -1,0 +1,29 @@
+{
+  "name": "m3d-qxmind-desktop",
+  "productName": "QXMind",
+  "version": "2.0.0",
+  "description": "Aplicativo de computador (Windows, macOS e Linux) para a galeria QXMind e o sistema de selos.",
+  "main": "main.js",
+  "author": "QXMind",
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "electron .",
+    "test": "node test.js",
+    "dist": "electron-builder",
+    "dist:win": "electron-builder --win",
+    "dist:mac": "electron-builder --mac",
+    "dist:linux": "electron-builder --linux"
+  },
+  "devDependencies": { "electron": "^33.0.0", "electron-builder": "^25.0.0" },
+  "build": {
+    "appId": "br.com.m3d.qxmind",
+    "productName": "QXMind",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["main.js", "preload.js", "lib.js", "connect.html", "config.json", "build/icon.png"],
+    "extraResources": [],
+    "win": { "target": ["nsis", "portable"], "icon": "build/icon.png" },
+    "mac": { "target": ["dmg", "zip"], "category": "public.app-category.education", "icon": "build/icon.png" },
+    "linux": { "target": ["AppImage", "deb"], "category": "Education", "icon": "build/icon.png" },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true }
+  }
+}

@@ -1,0 +1,24 @@
+# QXMind — proxy reverso. Depois do primeiro acesso, ative o HTTPS:  certbot --nginx -d @@DOMAIN@@
+server {
+    listen 80;
+    listen [::]:80;
+    server_name @@DOMAIN@@;
+    server_tokens off;
+
+    # O limite de envio é controlado pelo próprio app (Configurações → tamanho máximo).
+    client_max_body_size 0;
+
+    location / {
+        proxy_pass http://127.0.0.1:@@PORT@@;
+        proxy_http_version 1.1;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        # o app usa o ÚLTIMO endereço da lista (o que o nginx acrescenta); cabeçalhos forjados pelo cliente são ignorados
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_request_buffering off;   # envios grandes seguem direto para o app
+        proxy_buffering off;           # vídeos com Range (avançar/voltar) sem espera
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+    }
+}

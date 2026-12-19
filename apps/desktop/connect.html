@@ -1,0 +1,12 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Conectar ao servidor</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<style>body{font:15px system-ui;background:#0d1a19;color:#e6f1ef;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0}.c{background:#13262a;border:1px solid #244045;border-radius:18px;padding:24px;max-width:460px;width:90%}h1{margin:0 0 8px;font-size:20px}input{width:100%;padding:10px 12px;border-radius:10px;border:1px solid #244045;background:#0d1a19;color:inherit;margin:10px 0;font:inherit}button{padding:10px 18px;border:0;border-radius:12px;font:700 15px system-ui;background:#4fc3ae;color:#05221d;cursor:pointer}p{color:#92aeaa}.e{color:#ff7a93;font-weight:700}</style></head>
+<body><div class="c"><h1>Conectar ao servidor QXMind</h1><p id="why">Informe o endereço do servidor (ex.: selos.suaempresa.com.br ou 192.168.0.10:8080).</p>
+<input id="u" placeholder="https://selos.exemplo.com.br" autofocus><div id="err" class="e"></div><button id="go">Conectar</button> <button id="retry" style="background:transparent;color:#4fc3ae;border:1px solid #4fc3ae">Tentar de novo</button></div>
+<script>
+const q=new URLSearchParams(location.search);if(q.get('erro'))document.getElementById('why').textContent='Não foi possível abrir '+q.get('url')+' ('+q.get('erro')+'). Confira o endereço ou a rede.';
+window.desktop.getConfig().then(c=>{document.getElementById('u').value=c.url.replace(/\/static\/learn\.html$/,'')});
+document.getElementById('go').onclick=async()=>{try{await window.desktop.setServer(document.getElementById('u').value)}catch(e){document.getElementById('err').textContent=e.message}};
+document.getElementById('retry').onclick=()=>window.desktop.retry();
+document.getElementById('u').addEventListener('keydown',e=>{if(e.key==='Enter')document.getElementById('go').click()});
+</script></body></html>

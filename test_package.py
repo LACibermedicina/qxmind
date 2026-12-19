@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Pacote de instalação: install.sh de verdade (modo sem root), arquivos de serviço/proxy, integridade e primeira execução."""
+import hashlib, http.client, json, os, shutil, subprocess, sys, tempfile, time, zipfile
+HERE = os.path.dirname(os.path.abspath(__file__)); FAILS = 0
+def ok(c, label, extra=""):
+    global FAILS
+    print(("  OK   " if c else "  FALHA ") + label + ("  " + str(extra) if extra != "" else "")); FAILS += (not c)
+def sh(args, cwd=HERE, timeout=400, env=None):
+    r = subprocess.run(["bash"] + args, cwd=cwd, capture_output=True, text=True, timeout=timeout, env=dict(os.environ, **(env or {}))); return r.returncode, r.stdout + r.stderr
+def call(port, path, body=None, h=None):
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=30); hh = dict(h or {}); d = json.dumps(body).encode() if body is not None else None
+    if d: hh["Content-Type"] = "application/json"; hh["Content-Length"] = str(len(d))
+    c.request("POST" if body is not None else "GET", path, d, hh); r = c.getresponse(); b = r.read(); return r.status, (json.loads(b) if b[:1] in b"{[" else b)
+tmp = tempfile.mkdtemp(prefix="pkg_")
+print("== Sintaxe e geração dos arquivos de configuração")
+rc, out = sh(["-n", "install.sh"]); ok(rc == 0, "install.sh: sintaxe bash válida")
+rc, out = sh(["install.sh", "--help"]); ok(rc == 0 and "--unattended-file" in out and "--render-only" in out, "ajuda lista as opções")
+rd = os.path.join(tmp, "render")
+rc, out = sh(["install.sh", "--render-only", rd, "--prefix", "/opt/qxmind", "--data", "/var/lib/qxmind", "--user", "m3d", "--port", "8081", "--domain", "selos.exemplo.com.br", "--unattended-file", __file__])
+ok(rc == 0 and sorted(os.listdir(rd)) == sorted(["Caddyfile", "qxmind-backup.service", "qxmind-backup.timer", "qxmind.service", "nginx-qxmind.conf"]), "gera serviço, nginx, Caddy e timer de backup")
+u = open(os.path.join(rd, "qxmind.service")).read()
+ok("User=m3d" in u and "ExecStart=" in u and "--port 8081" in u and "--data /var/lib/qxmind" in u and "--host 127.0.0.1" in u and "--unattended /var/lib/qxmind/install.json" in u and "@@" not in u, "serviço systemd: usuário, porta, dados, escuta só em 127.0.0.1")
+ok(all(k in u for k in ("NoNewPrivileges=true", "ProtectSystem=strict", "ReadWritePaths=/var/lib/qxmind", "PrivateTmp=true", "UMask=0077", "Restart=on-failure")), "serviço endurecido (só escreve nos dados, sem privilégios extras, reinicia sozinho)")
+n = open(os.path.join(rd, "nginx-qxmind.conf")).read()
+ok("server_name selos.exemplo.com.br" in n and "proxy_pass http://127.0.0.1:8081" in n and "$proxy_add_x_forwarded_for" in n and "proxy_request_buffering off" in n and "client_max_body_size 0" in n and "@@" not in n, "nginx: domínio, porta, IP real do cliente, envios grandes sem buffer")
+ok("selos.exemplo.com.br" in open(os.path.join(rd, "Caddyfile")).read() and "OnCalendar" in open(os.path.join(rd, "qxmind-backup.timer")).read(), "Caddy e timer de backup gerados")
+rc, out = sh(["install.sh", "--render-only", os.path.join(tmp, "r2"), "--domain", "x;rm -rf /"]); ok(rc != 0 and "inválidos" in out, "domínio com caracteres perigosos é recusado")
+rc, out = sh(["install.sh", "--tls", "--prefix", os.path.join(tmp, "z"), "--data", os.path.join(tmp, "zd"), "--no-start"]); ok(rc != 0 or "ignorados" in out or "--tls exige" in out, "--tls sem domínio/e-mail não prossegue sem aviso")
+print("== Simulação (--dry-run) não altera nada")
+dp, dd = os.path.join(tmp, "dry_app"), os.path.join(tmp, "dry_data")
+rc, out = sh(["install.sh", "--dry-run", "--prefix", dp, "--data", dd, "--no-systemd", "--deps", "skip"]); ok(rc == 0 and "[simulação]" in out and not os.path.exists(dp) and not os.path.exists(dd), "nada é criado em --dry-run")
+print("== Instalação real, primeira execução automática e certificado (sem root)")
+app, data, port = os.path.join(tmp, "app"), os.path.join(tmp, "data"), 18960
+spec = os.path.join(tmp, "admin.json"); json.dump({"admin_name": "Admin Pacote", "admin_email": "pacote@exemplo.com", "admin_password": "senha-muito-forte-9", "base_url": "http://127.0.0.1:%d" % port}, open(spec, "w"))
+rc, out = sh(["install.sh", "--prefix", app, "--data", data, "--port", str(port), "--no-systemd", "--deps", "auto", "--unattended-file", spec, "--yes"])
+print("\n".join("      " + l for l in out.strip().splitlines()[-16:]))
+ok(rc == 0, "install.sh terminou com sucesso")
+ok(os.path.exists(os.path.join(app, "vsi_server.py")) and os.path.exists(os.path.join(app, "static", "learn.js")) and not os.path.exists(os.path.join(app, "data")), "programa copiado (sem a pasta de dados de desenvolvimento)")
+ok(os.path.exists(os.path.join(data, "install.lock")) and os.path.exists(os.path.join(data, "INSTALL_REPORT.json")), "sistema instalado automaticamente na primeira execução")
+rep = json.load(open(os.path.join(data, "INSTALL_REPORT.json"), encoding="utf-8")); ok(rep["certified"], "certificado de prontidão aprovado", "%d ok, %d atenção, %d falha" % (rep["summary"]["ok"], rep["summary"]["warn"], rep["summary"]["fail"]))
+ok("CERTIFICADO DE PRONTIDÃO" in out and "NÃO CERTIFICADO" not in out, "o script mostra o certificado no terminal")
+ok(not os.path.exists(spec) and not os.path.exists(os.path.join(data, "install.json")), "arquivo com a senha do administrador foi apagado")
+ok(os.stat(data).st_mode & 0o077 == 0 or oct(os.stat(data).st_mode & 0o777) in ("0o750",), "pasta de dados privada", oct(os.stat(data).st_mode & 0o777))
+st = call(port, "/api/health")[1]; ok(st["ok"] and st["db"] == "ok" and st["installed"], "servidor no ar e saudável")
+rc, out = sh(["install.sh", "--status", "--prefix", app, "--data", data, "--port", str(port), "--no-systemd"]); ok(rc == 0 and "servidor respondendo" in out and "CERTIFICADO" in out, "--status: estado + certificado")
+pid = int(open(os.path.join(data, "server.pid")).read())
+stub = os.path.join(tmp, "stub"); os.makedirs(stub); slog = os.path.join(stub, "log")
+open(os.path.join(stub, "systemctl"), "w").write('#!/bin/sh\necho "$*" >> "%s"\n' % slog); os.chmod(os.path.join(stub, "systemctl"), 0o755)
+oldpath = os.environ["PATH"]; os.environ["PATH"] = stub + os.pathsep + oldpath
+rc, out = sh(["install.sh", "--uninstall", "--purge", "--yes", "--prefix", app, "--data", data, "--no-systemd"]); time.sleep(1.5)
+os.environ["PATH"] = oldpath; ok(not os.path.exists(slog), "--uninstall --no-systemd não encosta no serviço nem no proxy de outra instalação")
+try: alive = bool(call(port, "/api/health")[1].get("ok"))   # (um processo órfão encerrado pode ficar "zumbi" sem init; a porta fechada prova que parou)
+except Exception: alive = False
+ok(rc == 0 and not alive and not os.path.exists(app) and not os.path.exists(data), "--uninstall --purge: para o servidor e remove programa e dados")
+print("== Primeiro acesso pelo navegador (código de instalação + padrões do pacote)")
+app2, data2, port2 = os.path.join(tmp, "app2"), os.path.join(tmp, "data2"), 18961
+envf = os.path.join(tmp, "cred.env"); open(envf, "w").write("GEMINI_API_KEY=FAKE-PKG-KEY-123456\nSMTP_HOST=smtp.exemplo.com\nSMTP_PASS=senha-falsa-pacote\n")
+rc, out = sh(["install.sh", "--prefix", app2, "--data", data2, "--port", str(port2), "--no-systemd", "--deps", "skip", "--domain", "selos.teste.local", "--env-file", envf, "--yes"])
+code = open(os.path.join(data2, "INSTALL_CODE.txt")).read().strip()
+ok(rc == 0 and "PRIMEIRO ACESSO" in out and code in out, "mostra o endereço e o código de instalação para o primeiro acesso", code)
+s, j = call(port2, "/api/install/auth", {"code": code}); tk = {"X-Install-Token": j["token"]} if s == 200 else {}
+s, j = call(port2, "/api/install/check", None, tk); ok(s == 200 and j["defaults"]["base_url"] == "http://selos.teste.local" and j["defaults"]["secure_cookies"] is False, "instalador do navegador já vem com o endereço do pacote")
+ok(call(port2, "/api/install/status")[1]["installed"] is False, "ainda não instalado: aguarda o primeiro acesso")
+sj = os.path.join(data2, "secrets.json")
+ok(os.path.exists(sj) and oct(os.stat(sj).st_mode & 0o777) == "0o600" and json.load(open(sj))["SMTP_HOST"] == "smtp.exemplo.com" and not os.path.exists(envf) and "FAKE-PKG-KEY" not in out, "--env-file: credenciais vão para o cofre (0600), o .env é apagado e nada é impresso")
+rc, out = sh(["install.sh", "--uninstall", "--purge", "--yes", "--prefix", app2, "--data", data2, "--no-systemd"])
+print("== Pacote e integridade (SHA256SUMS)")
+zp = os.path.join(tmp, "pkg.zip"); r = subprocess.run([sys.executable, os.path.join(HERE, "make_package.py"), zp], capture_output=True, text=True, cwd=HERE); print("     ", r.stdout.strip())
+ok(r.returncode == 0 and os.path.exists(zp), "pacote gerado")
+zf = zipfile.ZipFile(zp); names = zf.namelist()
+ok(all("qxmind/" + f in names for f in ("install.sh", "vsi_server.py", "vsi_env.py", "vsi_selfcheck.py", "SHA256SUMS", "LEIA-ME-PRIMEIRO.txt", "INSTALL.md", "Dockerfile", "docker-compose.yml", "deploy/nginx.conf.in", "deploy/qxmind.service.in", "static/learn.js", "static/sw.js", "apps/desktop/main.js")), "pacote contém instalador, servidor, modelos, Docker e interface")
+ok(not any("__pycache__" in n or "/data/" in n or n.endswith(".pyc") for n in names), "sem lixo de desenvolvimento (cache, dados)")
+zf.extractall(os.path.join(tmp, "x")); px = os.path.join(tmp, "x", "qxmind")
+rc, out = sh(["-c", "cd %s && sha256sum -c --quiet SHA256SUMS" % px]); ok(rc == 0, "SHA256SUMS confere com o conteúdo do pacote")
+ok(((zf.getinfo("qxmind/install.sh").external_attr >> 16) & 0o111) == 0o111, "install.sh vai marcado como executável no zip (unzip preserva; extractall do Python não)")
+rc, out = sh([os.path.join(px, "install.sh"), "--render-only", os.path.join(tmp, "r3")], cwd=px); ok(rc == 0, "instalador roda a partir do pacote extraído")
+open(os.path.join(px, "static", "app.js"), "a").write("\n// adulterado\n")
+rc, out = sh([os.path.join(px, "install.sh"), "--prefix", os.path.join(tmp, "t_app"), "--data", os.path.join(tmp, "t_data"), "--no-systemd", "--deps", "skip", "--no-start"], cwd=px)
+ok(rc != 0 and "corrompido ou foi alterado" in out and not os.path.exists(os.path.join(tmp, "t_app")), "pacote adulterado é recusado antes de instalar")
+shutil.rmtree(tmp, ignore_errors=True)
+print("\n" + ("TODOS OS TESTES PASSARAM" if not FAILS else "%d FALHA(S)" % FAILS)); sys.exit(1 if FAILS else 0)

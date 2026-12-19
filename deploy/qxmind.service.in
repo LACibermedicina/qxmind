@@ -1,0 +1,34 @@
+[Unit]
+Description=QXMind — selos de autenticidade e galeria QXMind
+Documentation=file://@@PREFIX@@/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@@USER@@
+Group=@@USER@@
+WorkingDirectory=@@PREFIX@@
+ExecStart=@@PY@@ @@PREFIX@@/vsi_server.py --host @@HOST@@ --port @@PORT@@ --data @@DATA@@@@UNATT_ARG@@
+Environment=PYTHONUNBUFFERED=1
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=30
+LimitNOFILE=65536
+UMask=0077
+# endurecimento: o serviço só escreve na pasta de dados
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=@@PROTECTHOME@@
+ReadWritePaths=@@DATA@@
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+LockPersonality=true
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

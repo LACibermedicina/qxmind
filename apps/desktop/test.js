@@ -1,0 +1,13 @@
+'use strict';
+const assert = require('assert'); const L = require('./lib'); const net = require('net');
+let n = 0; const ok = (c, m) => { assert(c, m); n++; console.log('  OK   ' + m); };
+ok(L.normalizeUrl('selos.empresa.com.br').protocol === 'https:', 'domínio sem esquema vira https');
+ok(L.normalizeUrl('192.168.0.10:8080').href === 'http://192.168.0.10:8080/', 'IP da rede local vira http');
+ok(L.normalizeUrl('localhost:8080').protocol === 'http:', 'localhost vira http');
+ok(L.serverBase('https://x.com/static/learn.html?a=1') === 'https://x.com', 'base do servidor a partir de qualquer URL');
+assert.throws(() => L.normalizeUrl('javascript:alert(1)'), /http/); ok(true, 'esquemas perigosos são recusados');
+assert.throws(() => L.normalizeUrl('  '), /Informe/); ok(true, 'endereço vazio é recusado');
+ok(L.sameOrigin('https://a.com/x', 'https://a.com/y') && !L.sameOrigin('https://a.com', 'https://b.com'), 'comparação de origem');
+ok(L.isSafeExternal('https://a.com') && L.isSafeExternal('mailto:a@b.c') && !L.isSafeExternal('file:///etc/passwd') && !L.isSafeExternal('javascript:1'), 'só https/mailto abrem no navegador externo');
+const c = L.mergeConfig({ url: 'http://a/', port: 9 }, null, { python: 'py' }); ok(c.url === 'http://a/' && c.port === 9 && c.python === 'py' && c.adminUrl, 'configuração combina padrões, pacote e usuário');
+const srv = net.createServer().listen(0, '127.0.0.1', async () => { const p = srv.address().port; await L.waitPort(p); ok(true, 'waitPort detecta servidor ativo'); srv.close(); await L.waitPort(p, '127.0.0.1', 600).then(() => assert.fail('devia falhar'), () => ok(true, 'waitPort expira quando não há servidor')); console.log('DESKTOP OK (' + n + ' verificações)'); });

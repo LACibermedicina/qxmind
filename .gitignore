@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+node_modules/
+data/
+.env
+*.env
+!integrations.env.example
+secrets.json
+qxmind_src/bundle.js
+qxmind_src/qx_*.html

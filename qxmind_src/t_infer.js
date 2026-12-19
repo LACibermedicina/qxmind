@@ -1,0 +1,26 @@
+const fs=require('fs');eval(fs.readFileSync('data.js','utf8')+fs.readFileSync('ai.js','utf8')+';globalThis.X={parseCaptions,segmentSteps,stepsFromText,inferMeta,phaseOf,VIDEOS,KB,LEVELS,norm};');
+let bad=0;const ok=(c,l,x)=>{console.log((c?'  OK   ':'  FALHA ')+l+(x?'  '+x:''));if(!c)bad++};
+const srt='1\n00:00:01,000 --> 00:00:04,000\nPaciente em decúbito dorsal com a cabeça fixada em três pontos.\n\n2\n00:00:05,000 --> 00:00:09,000\nRotacione a cabeça trinta graus. Cuidado com a compressão das jugulares.\n\n3\n00:00:40,000 --> 00:00:44,000\nAgora a incisão atrás da linha do cabelo.\n\n4\n00:00:45,000 --> 00:00:50,000\nA dissecção interfascial protege o ramo frontal do nervo facial.\n\n5\n00:01:30,000 --> 00:01:35,000\nO ponto keyhole fica atrás da sutura frontozigomática.\n\n6\n00:01:36,000 --> 00:01:41,000\nFaça a craniotomia com o craniótomo e irrigue sempre.\n\n7\n00:02:30,000 --> 00:02:35,000\nAbra a dura-máter em forma de C.\n\n8\n00:02:50,000 --> 00:02:56,000\nIdentifique a veia sylviana e abra a fissura com a microtesoura.\n\n9\n00:04:40,000 --> 00:04:46,000\nPara finalizar, o fechamento hermético da dura e a fixação do retalho com placas.';
+const srtL=X.parseCaptions(srt,'a.srt');ok(srtL.length>=7&&srtL[0].t===1&&srtL.at(-1).t===280,'SRT: tempos e textos',srtL.length+' falas');
+const vtt='WEBVTT\n\n00:00:02.500 --> 00:00:05.000\n<v Dr>Primeira fala</v>\n\n01:00:00.000 --> 01:00:03.000\nUma hora depois';const vL=X.parseCaptions(vtt,'a.vtt');ok(vL[0].t===3&&vL[0].text==='Primeira fala'&&vL[1].t===3600,'VTT: tags removidas e horas');
+const wj=JSON.stringify({segments:[{start:0.4,end:3,text:' Olá '},{start:3.2,end:6,text:'segue a fala'}]});ok(X.parseCaptions(wj,'w.json').length>=1,'JSON do Whisper (segments)');
+ok(X.parseCaptions('00:10 a\n01:05 b\n','x.txt').map(x=>x.t).join()==='10,65','texto com "mm:ss"');
+const plain=X.parseCaptions('Primeiro passo é posicionar. Depois a incisão. Em seguida abrimos a dura.','x.txt');ok(plain.length===3&&plain[0].t===null,'texto corrido sem tempos');
+const steps=X.segmentSteps(srtL,300);console.log('   etapas:',steps.map(s=>s.title+' ['+s.t0+'-'+Math.round(s.t1)+']').join(' | '));
+const titles=steps.map(s=>s.title).join('|');ok(steps.length>=4&&steps[0].t0===0&&Math.round(steps.at(-1).t1)===300,'etapas cobrem 0 → duração');
+ok(/Posicionamento/.test(steps[0].title)&&/Incisão/.test(titles)&&/Craniotomia/.test(titles)&&/Fechamento/.test(steps.at(-1).title),'fases cirúrgicas identificadas na ordem correta');
+ok(steps.every((s,i)=>i===0||Math.abs(s.t0-steps[i-1].t1)<1)&&steps.every(s=>s.t1>s.t0),'etapas contíguas, sem sobreposição');
+ok(steps[0].pit.length===1&&steps[1].ov.includes('nerve'),'alertas ("cuidado") e overlays (nervo) inferidos do texto');
+const inf=X.inferMeta({fileName:'IMG_0042_pterional.mp4',tr:srtL,steps,dur:300});console.log('   inferido:',JSON.stringify({sub:inf.sub,type:inf.type,proc:inf.proc,tech:inf.tech,lvl:inf.lvl,tags:inf.tags,comps:inf.comps,title:inf.title}));
+ok(inf.proc==='Craniotomia pterional'&&inf.tech==='Pterional'&&inf.sub==='vasc','procedimento, técnica e subárea a partir do conteúdo');
+ok(inf.comps.includes('facial')&&inf.lvl>=2&&inf.tags.length>=3,'complicações associadas, complexidade e tags');
+const i2=X.inferMeta({fileName:'meningioma parassagital caso.mov',hint:'Ressecção de meningioma junto ao seio sagital superior',dur:500});ok(i2.sub==='onc'&&i2.proc==='Ressecção de meningioma'&&i2.comps.includes('seio'),'só com nome do arquivo e uma frase: neuro-oncologia + risco do seio');
+const i3=X.inferMeta({fileName:'aula_neuronavegacao.mp4',hint:'Aula sobre princípios de neuronavegação e brain shift',dur:400});ok(i3.type==='aula'&&i3.sub==='onc','tipo "aula" reconhecido');
+const i4=X.inferMeta({fileName:'ruptura_aneurisma.mp4',hint:'Complicação: ruptura intraoperatória e resgate com clipe temporário',dur:300});ok(i4.type==='comp'&&i4.sub==='vasc'&&i4.lvl>=4,'tipo "complicação e resgate" e complexidade alta');
+const i5=X.inferMeta({fileName:'VID_20260101_123456.mp4',dur:60});ok(i5.title==='','nome de câmera não vira título');
+const sft=X.stepsFromText('1. Posicionar a cabeça\n2. Incisão atrás da linha do cabelo\n3. Craniotomia\n4. Fechamento',240);ok(sft.length===4&&sft[0].t0===0&&Math.round(sft[3].t1)===240,'etapas a partir de texto descritivo');
+// robustez: todos os vídeos demo → procedimento inferido coincide
+let hit=0;X.VIDEOS.forEach(v=>{const r=X.inferMeta({fileName:'',title:v.title[0],hint:v.desc,tr:v.steps.flatMap((s,i)=>(s.lines||[]).map((x,j)=>({t:i*30+j,text:x}))),steps:v.steps.map(s=>({title:s.title,lines:s.lines})),dur:v.dur});if(r.sub===v.sub)hit++});
+ok(hit>=11,'subárea correta em '+hit+' de 15 vídeos de demonstração (sem usar o rótulo)');
+let th=0;X.VIDEOS.forEach(v=>{const r=X.inferMeta({title:v.title[0],hint:v.desc,tr:v.steps.flatMap((s,i)=>(s.lines||[]).map((x,j)=>({t:i*30+j,text:x}))),steps:v.steps.map(s=>({title:s.title,lines:s.lines})),dur:v.dur});if(r.type===v.type)th++});console.log('   tipo correto em',th,'de 15');
+console.log(bad?bad+' falhas':'INFERÊNCIA OK');process.exit(bad?1:0);
