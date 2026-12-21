@@ -1,0 +1,51 @@
+# Instala/atualiza o QXMind no VPS e configura o proxy reverso de qxmind.m3d.pro.
+# Rodar: GitHub → Actions → "Implantar no VPS" → Run workflow.
+# Requer o segredo VPS_SSH_KEY (chave privada de implantação; veja o README).
+name: Implantar no VPS
+on:
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: "instalar = instala/atualiza · diagnostico = só mostra o estado"
+        type: choice
+        options: [instalar, diagnostico]
+        default: instalar
+      email:
+        description: "E-mail do administrador e do certificado HTTPS"
+        default: lucasmedicina86@icloud.com
+permissions:
+  contents: read
+concurrency: vps-deploy
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      HOST: 159.223.22.82
+      MODO: ${{ inputs.modo }}
+      EMAIL: ${{ inputs.email }}
+    steps:
+      - name: Preparar SSH
+        env:
+          KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          [ -n "$KEY" ] || { echo "::error::Falta o segredo VPS_SSH_KEY (Settings → Secrets and variables → Actions)"; exit 1; }
+          [[ "$EMAIL" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$ ]] || { echo "::error::e-mail inválido"; exit 1; }
+          mkdir -p ~/.ssh && printf '%s\n' "$KEY" > ~/.ssh/id && chmod 600 ~/.ssh/id
+          ssh-keyscan -T 15 "$HOST" > ~/.ssh/known_hosts 2>/dev/null || true
+          [ -s ~/.ssh/known_hosts ] || { echo "::error::A porta 22 (SSH) do servidor não respondeu"; exit 1; }
+      - name: Diagnóstico antes
+        run: |
+          ssh -i ~/.ssh/id -o BatchMode=yes root@"$HOST" 'hostname; df -h / | tail -1; systemctl is-active qxmind nginx 2>/dev/null; ss -ltnp | grep -E ":(80|443) " || echo "nada ouvindo em 80/443"; ufw status 2>/dev/null | head -3'
+      - name: Instalar / atualizar
+        if: env.MODO == 'instalar'
+        run: |
+          ssh -i ~/.ssh/id -o BatchMode=yes -o ServerAliveInterval=30 root@"$HOST" "curl -fsSL https://raw.githubusercontent.com/LACibermedicina/qxmind/main/qx.sh | bash -s $EMAIL"
+      - name: Verificar pelo domínio
+        run: |
+          ssh -i ~/.ssh/id -o BatchMode=yes root@"$HOST" 'curl -s -m 10 -H "Host: qxmind.m3d.pro" http://127.0.0.1/api/health; echo'
+          echo "--- de fora (internet):"
+          curl -sS -m 20 https://qxmind.m3d.pro/api/health || curl -sS -m 20 http://qxmind.m3d.pro/api/health || echo "::warning::o domínio ainda não responde de fora: verifique o firewall da DigitalOcean (portas 80 e 443)"
+      - name: Apagar a chave do executor
+        if: always()
+        run: rm -f ~/.ssh/id
