@@ -111,3 +111,5 @@ Object.assign(T,{srvAccounts:['Entre com a conta do servidor. Para criar uma con
 srvUsersNote:['No modo servidor, as contas e os papéis na galeria são gerenciados no painel do servidor (menu Usuários).','In server mode, accounts and gallery roles are managed in the server panel (Users menu).','En modo servidor, las cuentas y los roles se gestionan en el panel del servidor (menú Usuarios).'],
 srvNoLocal:['Indisponível no modo servidor: os dados ficam no banco do servidor (faça backup pelo painel).','Unavailable in server mode: data lives in the server database (back up from the panel).','No disponible en modo servidor: los datos están en la base del servidor (haga copia desde el panel).'],
 galleryUninit:['A galeria ainda não foi inicializada: peça a um administrador para abrir a galeria uma vez.','The gallery has not been initialized yet: ask an administrator to open it once.','La galería aún no está inicializada: pida a un administrador que la abra una vez.']});
+
+Object.assign(T,{emailOrUser:['E-mail ou usuário','E-mail or username','Correo o usuario'],signInWith:['Entrar com','Sign in with','Entrar con']});

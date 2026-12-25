@@ -22,6 +22,7 @@ import vsi_env as ENV
 import vsi_selfcheck as SC
 import vsi_update
 import vsi_secrets as VS
+import vsi_oauth as OA
 import vsi_ai as AI
 import vsi_mail as VM
 import vsi_video as VV
@@ -29,9 +30,9 @@ import vsi_social as SO
 from datetime import datetime, timedelta
 from collections import defaultdict, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, APP_DIR)
 STATIC = os.path.join(APP_DIR, "static")
@@ -235,6 +236,7 @@ def migrate(conn):
         for name, ddl in add.items():
             if name not in have:
                 conn.execute("ALTER TABLE %s ADD COLUMN %s %s" % (tbl, name, ddl))
+    conn.execute("CREATE TABLE IF NOT EXISTS user_identities(provider TEXT NOT NULL, sub TEXT NOT NULL, user_id INTEGER NOT NULL, email TEXT, created TEXT NOT NULL, PRIMARY KEY(provider, sub))")
     conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_username ON users(username) WHERE username IS NOT NULL")
     conn.commit()
 
@@ -779,6 +781,89 @@ def r_login(r):
     log_event(r.conn, u["id"], "login", email)
     r.conn.commit()
     return {"user": public_user(u), "csrf": csrf}
+
+
+# ---------------------------------------------------------------- entrar com Google / Apple
+OAUTH_NEXT = {"gallery": "/static/learn.html", "panel": "/#/dash"}
+OAUTH_ERR = {"gallery": "/static/learn.html?login_error=%s", "panel": "/?login_error=%s#/login"}
+
+
+def oauth_redirect_uri(p):
+    return "%s/api/auth/oauth/%s/callback" % ((CFG.get("base_url") or "http://127.0.0.1:%d" % PORT[0]).rstrip("/"), p)
+
+
+def oauth_cookie(val, age):
+    sec = CFG.get("secure_cookies")
+    return "vsi_oa=%s; HttpOnly; Path=/api/auth/oauth/; Max-Age=%d; %s" % (val, age, "SameSite=None; Secure" if sec else "SameSite=Lax")
+
+
+def r_oauth_providers(r):
+    return {"providers": [{"id": p, "name": OA.PROVIDERS[p]["name"]} for p in ("apple", "google") if OA.configured(SECRETS, p)],
+            "redirect_uris": {p: oauth_redirect_uri(p) for p in OA.PROVIDERS}}
+
+
+def r_oauth_start(r, p):
+    nxt = (r.q.get("next") or ["gallery"])[0]
+    nxt = nxt if nxt in OAUTH_NEXT else "gallery"
+    if not OA.configured(SECRETS, p):
+        return ("redirect", OAUTH_ERR[nxt] % quote("Entrar com %s ainda não foi configurado pelo administrador." % OA.PROVIDERS[p]["name"]), [])
+    if not rate_ok(r.ip, "oauth", 30, 300):
+        raise ApiError(429, "Muitas tentativas. Aguarde alguns minutos.")
+    st, nonce, bind = OA.new_state(p, nxt)
+    return ("redirect", OA.auth_url(SECRETS, p, oauth_redirect_uri(p), st, nonce), [oauth_cookie(bind, OA.STATE_TTL)])
+
+
+def oauth_user(conn, p, claims, name):
+    u = conn.execute("SELECT u.* FROM user_identities i JOIN users u ON u.id=i.user_id WHERE i.provider=? AND i.sub=?", (p, claims["sub"])).fetchone()
+    if not u:
+        email = claims["email"]
+        if not email or not claims["email_verified"] or not valid_email(email):
+            raise OA.OAuthError("Sua conta %s não informou um e-mail verificado." % OA.PROVIDERS[p]["name"])
+        u = conn.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
+        if not u:
+            if str(SECRETS.get("OAUTH_SIGNUP") or "auto").strip().lower() in ("existing", "existentes", "false", "0", "off", "nao", "não"):
+                raise OA.OAuthError("Não há conta com o e-mail %s. Use um convite ou solicite acesso." % email)
+            nm = (name or claims.get("name") or email.split("@")[0]).strip()[:80] or "Usuário"
+            cur = conn.execute("INSERT INTO users(name,email,role,pw,created) VALUES(?,?,?,?,?)", (nm, email, "req", pw_hash(secrets.token_urlsafe(24)), utcnow()))
+            u = conn.execute("SELECT * FROM users WHERE id=?", (cur.lastrowid,)).fetchone()
+            log_event(conn, u["id"], "cadastro", email, "conta criada ao entrar com %s" % OA.PROVIDERS[p]["name"])
+        conn.execute("INSERT OR IGNORE INTO user_identities(provider,sub,user_id,email,created) VALUES(?,?,?,?,?)", (p, claims["sub"], u["id"], email, utcnow()))
+    if not u["active"]:
+        raise OA.OAuthError("Conta desativada. Fale com um administrador.")
+    return u
+
+
+def r_oauth_cb(r, p):
+    q = {k: v[0] for k, v in r.q.items() if v}
+    if r.method == "POST":
+        n = int(r.h.headers.get("Content-Length") or 0)
+        if n > 65536:
+            raise ApiError(413, "Corpo grande demais")
+        r.h._body_read = True
+        q.update({k: v[0] for k, v in parse_qs(r.h.rfile.read(n).decode("utf-8", "replace")).items() if v})
+    m = re.search(r"(?:^|;\s*)vsi_oa=([A-Za-z0-9_\-]+)", r.h.headers.get("Cookie") or "")
+    clear, nxt = [oauth_cookie("", 0)], "gallery"
+    try:
+        if q.get("error"):
+            raise OA.OAuthError("Entrada cancelada." if q["error"] in ("access_denied", "user_cancelled_authorize") else "O provedor recusou a entrada (%s)." % q["error"][:40])
+        st = OA.take_state(q.get("state"), p, m.group(1) if m else "")
+        nxt = st["next"]
+        claims = OA.exchange(SECRETS, p, q.get("code", ""), oauth_redirect_uri(p), st["nonce"])
+        name = ""
+        if q.get("user"):   # a Apple manda o nome só na primeira autorização
+            try:
+                nj = json.loads(q["user"]).get("name") or {}
+                name = ("%s %s" % (nj.get("firstName", ""), nj.get("lastName", ""))).strip()
+            except (ValueError, AttributeError):
+                pass
+        u = oauth_user(r.conn, p, claims, name)
+        start_session(r, r.conn, u)
+        log_event(r.conn, u["id"], "login", u["email"], "com %s" % OA.PROVIDERS[p]["name"])
+        r.conn.commit()
+        return ("redirect", "/" if u["must_change"] else OAUTH_NEXT[nxt], clear)
+    except OA.OAuthError as e:
+        r.conn.rollback()
+        return ("redirect", OAUTH_ERR[nxt] % quote(str(e)), clear)
 
 
 def r_logout(r):
@@ -2181,6 +2266,8 @@ ROUTES = [  # (método, regex, função, requer_instalado)
     ("POST", r"/api/auth/login", r_login, True), ("POST", r"/api/auth/logout", r_logout, True), ("GET", r"/api/me", r_me, True),
     ("POST", r"/api/auth/token", r_token_check, True), ("POST", r"/api/auth/register", r_register, True), ("POST", r"/api/auth/request", r_request_access, True),
     ("POST", r"/api/auth/password", r_password, True),
+    ("GET", r"/api/auth/oauth/providers", r_oauth_providers, True), ("GET", r"/api/auth/oauth/(google|apple)/start", r_oauth_start, True),
+    ("GET", r"/api/auth/oauth/(google|apple)/callback", r_oauth_cb, True), ("POST", r"/api/auth/oauth/(google|apple)/callback", r_oauth_cb, True),
     ("GET", r"/api/stamps", r_stamps, True), ("POST", r"/api/stamps/upload", r_stamp_upload, True),
     ("POST", r"/api/stamps/(\d+)/(approve|reject|revoke|restore|retry)", r_stamp_action, True), ("DELETE", r"/api/stamps/(\d+)", r_stamp_delete, True),
     ("GET", r"/api/stamps/(\d+)/download", r_stamp_download, True), ("GET", r"/api/stamps/(\d+)/manifest", r_stamp_manifest, True), ("GET", r"/api/stamps/(\d+)/key", r_stamp_key, True),
@@ -2196,7 +2283,7 @@ ROUTES = [  # (método, regex, função, requer_instalado)
     ("GET", r"/api/admin/settings", r_settings_get, True), ("PUT", r"/api/admin/settings", r_settings_put, True), ("GET", r"/api/admin/backup", r_backup, True),
 ]
 ROUTES = [(m, re.compile("^" + p + "$"), f, i) for m, p, f, i in ROUTES]
-PUBLIC_POST = {"r_login", "r_public_verify", "r_token_check", "r_register", "r_request_access", "r_install"}
+PUBLIC_POST = {"r_oauth_cb", "r_login", "r_public_verify", "r_token_check", "r_register", "r_request_access", "r_install"}
 SEC_HEADERS = {"Permissions-Policy": "camera=(), geolocation=(), microphone=(self)", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "same-origin",
                "Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; script-src 'self' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self'; frame-ancestors 'none'"}
 
@@ -2353,7 +2440,7 @@ class Handler(BaseHTTPRequestHandler):
             if need_inst and not installed():
                 raise ApiError(503, "Sistema não instalado")
             origin = self.headers.get("Origin")
-            if m != "GET" and origin and urlparse(origin).netloc != self.headers.get("Host"):
+            if m != "GET" and origin and fn.__name__ != "r_oauth_cb" and urlparse(origin).netloc != self.headers.get("Host"):
                 raise ApiError(403, "Origem não permitida")
             r = Req(self, m, path, parse_qs(u.query))
             if installed():
@@ -2364,13 +2451,24 @@ class Handler(BaseHTTPRequestHandler):
                     self._uid = r.user["id"] if r.user else None
                     if m != "GET" and r.user and fn.__name__ not in PUBLIC_POST and not hmac.compare_digest(self.headers.get("X-CSRF-Token", ""), r.csrf or ""):
                         raise ApiError(403, "Token CSRF inválido. Recarregue a página.")
-                if r.user and r.user["must_change"] and fn.__name__ not in ("r_me", "r_password", "r_logout"):
+                if r.user and r.user["must_change"] and fn.__name__ not in ("r_me", "r_password", "r_logout", "r_oauth_cb", "r_oauth_start", "r_oauth_providers"):
                     raise ApiError(403, "Troque a senha provisória antes de continuar")
                 args = [int(g) if g.isdigit() else g for g in mt.groups()]
                 res = fn(r, *args)
             finally:
                 if r.conn is not None:
                     r.conn.close()
+            if isinstance(res, tuple) and res[0] == "redirect":
+                self._status = 303
+                self.send_response(303)
+                self.send_header("Location", res[1])
+                self.send_header("Content-Length", "0")
+                self.send_header("Cache-Control", "no-store")
+                for k, v in SEC_HEADERS.items():
+                    self.send_header(k, v)
+                for c in ([self.set_cookie] if self.set_cookie else []) + list(res[2]):
+                    self.send_header("Set-Cookie", c)
+                return self.end_headers()
             if isinstance(res, tuple) and res[0] == "file":
                 return self._file(res[1], res[2], None, len(res) > 3 and res[3])
             if isinstance(res, tuple) and res[0] == "bytes":

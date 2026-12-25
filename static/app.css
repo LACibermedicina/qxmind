@@ -46,3 +46,8 @@ code{background:#eef2ff;border-radius:6px;padding:1px 6px;font-size:12px}
 @media print{.tabs,.top .row,.noprint,.toast,.top>.mut{display:none!important}body{background:#fff!important}.card{box-shadow:none!important;backdrop-filter:none;border:1px solid #d9def0;break-inside:avoid;background:#fff!important}.wrap{max-width:none;padding:0}.btn{display:none}@page{margin:12mm}}
 
 :focus-visible{outline:3px solid #3bb4e5;outline-offset:2px}
+
+.sso{display:flex;flex-direction:column;gap:10px;margin-top:14px}.sso:empty{display:none}
+.sso-b{display:flex;align-items:center;justify-content:center;min-height:46px;border-radius:999px;font-weight:700;font-size:16px;text-decoration:none;border:1px solid #c9d3d1}
+.sso-apple{background:#000;color:#fff;border-color:#000}.sso-google{background:#fff;color:#1f1f1f}
+.sso-b:focus-visible{outline:3px solid #2a9d8c;outline-offset:2px}

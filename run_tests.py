@@ -49,6 +49,7 @@ if __name__ == "__main__":
     run("rede social: interface da galeria contra o servidor real (test_social_ui.py)", [sys.executable, "test_social_ui.py"], timeout=900)
     run("avatares, prévias, imagens, presença, notificações, transcrição (test_studio.py)", [sys.executable, "test_studio.py"])
     run("gamificação: validadores, tentativas de burla, rubricas, ranking (test_game.py)", [sys.executable, "test_game.py"])
+    run("entrar com Google e Apple: estado, nonce, vínculo de contas, ES256 (test_oauth.py)", [sys.executable, "test_oauth.py"])
     run("atualização pelo repositório: integridade, backup, reversão (test_update.py)", [sys.executable, "test_update.py"])
     run("web ponta a ponta: servidor real + galeria + painel (test_web_e2e.py)", [sys.executable, "test_web_e2e.py"])
     src = os.path.join(HERE, "qxmind_src")

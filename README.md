@@ -22,6 +22,17 @@ O script detecta quem usa as portas 80/443 (nginx, Apache ou Caddy), escolhe uma
 
 *Painel → Sistema → Atualizações* mostra o que há de novo na branch `main` e instala com um clique. O app só registra o pedido; um serviço do sistema confere o `SHA256SUMS`, faz backup do banco, troca a versão e **volta sozinho** para a anterior se a nova não responder. Para publicar uma versão: altere o código, aumente `VERSION` em `vsi_server.py`, rode `python3 run_tests.py` e `python3 make_package.py` (regenera o `SHA256SUMS`) e envie para a `main`. Quem pode enviar para a `main` controla o que roda no servidor: use verificação em duas etapas e proteja a branch.
 
+## Entrar com Apple e Google
+
+Em *Painel → Integrações → Login social*, cole as credenciais. Os endereços de retorno aparecem na própria tela:
+`https://SEU_DOMINIO/api/auth/oauth/google/callback` e `https://SEU_DOMINIO/api/auth/oauth/apple/callback`.
+
+- **Google** (console.cloud.google.com → APIs e serviços → Credenciais → *ID do cliente OAuth*, tipo *Aplicativo da Web*): copie *Client ID* e *Client secret* e cadastre o endereço de retorno em *URIs de redirecionamento autorizados*.
+- **Apple** (developer.apple.com, conta paga): crie um *Services ID* com *Sign in with Apple* (domínio e *Return URL* acima) e uma *Key* com *Sign in with Apple*; informe Services ID, Team ID, Key ID e cole o arquivo `.p8` inteiro.
+- Quem entra sem conta ganha uma conta comum (`OAUTH_SIGNUP=auto`); use `existing` para aceitar só contas já cadastradas. Uma conta existente é usada quando o provedor confirma o mesmo e-mail.
+
+Esqueceu a senha do administrador? No servidor: `cd /opt/qxmind && runuser -u qxmind -- python3 vsi_server.py --data /var/lib/qxmind --reset-admin SEU_EMAIL`.
+
 ## Conquistas
 
 Cada ponto e medalha tem um descritivo e um validador, calculados no servidor (`vsi_game.py`):

@@ -109,14 +109,16 @@ document.addEventListener('submit',async e=>{const f=e.target.closest('form[data
  else if(k==='comment'){DB.comments.push({id:uid('c'),vid:S.cur.id,user:auth.user.id,name:auth.user.name,t:Math.floor(S.pl?S.pl.t:0),text:d.text.trim(),ts:new Date().toISOString(),likes:0,replies:[]});save();refreshPanel();S.markers&&S.markers()}
  else if(k==='newpl'){DB.playlists.push({id:uid('p'),name:d.name.trim(),owner:auth.user.id,items:[]});save();render()}
  else if(k==='grag'){S.grq=d.q;$('#grres').innerHTML=graphRagView(d.q).s}}catch(er){console.error(er);toast(String(er.message||er))}});
-async function srvLogin(email,pw){const err=$('#lerr');try{const r=await srvApi('/api/auth/login',{body:{email:String(email).trim(),password:pw}});SRV.csrf=r.csrf;if(r.must_change||(r.user&&r.user.must_change)){location.href='/';return}SRV.logged=true;await srvLoad();allVideos();go('');render()}catch(e){const m=e.status===429?e.message:t('badLogin');if(err)err.textContent=m;toast(m)}}
+async function ssoFill(){const box=$('#sso');if(!box)return;const e=new URLSearchParams(location.search).get('login_error');if(e){const m=$('#lerr');if(m)m.textContent=e}
+ try{const j=await (await fetch('/api/auth/oauth/providers',{credentials:'same-origin'})).json();box.innerHTML=(j.providers||[]).map(p=>'<a class="sso-b sso-'+p.id+'" href="/api/auth/oauth/'+p.id+'/start?next=gallery">'+esc(t('signInWith'))+' '+esc(p.name)+'</a>').join('')}catch(x){}}
+async function srvLogin(email,pw){const err=$('#lerr');try{const r=await srvApi('/api/auth/login',{body:{email:String(email).trim(),password:pw}});SRV.csrf=r.csrf;if(r.must_change||(r.user&&r.user.must_change)){location.href='/';return}SRV.logged=true;await srvLoad();allVideos();go('');render()}catch(e){const m=e.status===401?t('badLogin'):(e.message||t('badLogin'));if(err)err.textContent=m;toast(m)}}
 async function doLogin(email,pw){if(SRV.on)return srvLogin(email,pw);const u=DB.users.find(x=>x.email===String(email).trim().toLowerCase());const err=$('#lerr');
  if(!u||!u.active||await Auth.hashPw(pw,u.salt)!==u.hash){if(err)err.textContent=t('badLogin');return toast(t('badLogin'))}
  await Auth.issue(u);auth.user=u;go('');render()}
 /* ---------- roteador ---------- */
 function teardown(){socTeardown();if(S.pl){S.pl.destroy();S.pl=null}if(S.gr){S.gr.destroy();S.gr=null}clearInterval(S.simT);window.removeEventListener('resize',onResize);try{speechSynthesis&&speechSynthesis.cancel()}catch(e){}}
 async function render(){teardown();const R=parseRoute();if(isMobile()&&S.lastHash!==location.hash){S.side=false;S.sopen=false}S.lastHash=location.hash;
- if(!auth.user){app.innerHTML=loginView().s;stReset();return}
+ if(!auth.user){app.innerHTML=loginView().s;stReset();if(SRV.on)ssoFill();return}
  if(SRV.on&&SRV.logged&&!SOC.poll)socStart();
  if(R.qs.get('tag')&&R.r==='home'){S.F.tag=R.qs.get('tag')}
  let body,after=null;S.cur=null;

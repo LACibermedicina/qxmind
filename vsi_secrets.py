@@ -33,6 +33,10 @@ KEYS = {
     "SMTP2_USER": ("email", "SMTP de reserva — usuário", False), "SMTP2_PASS": ("email", "SMTP de reserva — senha", True),
     "IMAP_HOST": ("email", "IMAP — servidor", False), "IMAP_PORT": ("email", "IMAP — porta", False), "IMAP_SECURE": ("email", "IMAP — SSL (padrão true)", False),
     "IMAP_USER": ("email", "IMAP — usuário", False), "IMAP_PASS": ("email", "IMAP — senha", True),
+    "GOOGLE_CLIENT_ID": ("login", "Google — Client ID (OAuth, aplicativo da Web)", False), "GOOGLE_CLIENT_SECRET": ("login", "Google — Client secret", True),
+    "APPLE_SERVICES_ID": ("login", "Apple — Services ID (identificador do 'Sign in with Apple')", False), "APPLE_TEAM_ID": ("login", "Apple — Team ID", False),
+    "APPLE_KEY_ID": ("login", "Apple — Key ID", False), "APPLE_PRIVATE_KEY": ("login", "Apple — chave privada (.p8): cole o arquivo inteiro", True),
+    "OAUTH_SIGNUP": ("login", "Quem entra com Google/Apple sem conta: auto = cria a conta · existing = só contas existentes", False),
 }
 LOCK = threading.Lock()
 
@@ -70,6 +74,9 @@ class Store:
                 if k not in KEYS:
                     continue
                 v = str(v or "").strip()
+                if k == "APPLE_PRIVATE_KEY" and v:   # arquivo .p8 colado (com ou sem quebras de linha): guarda só o conteúdo base64
+                    m = re.search(r"-----BEGIN [A-Z ]*PRIVATE KEY-----(.*?)-----END [A-Z ]*PRIVATE KEY-----", v, re.S)
+                    v = re.sub(r"[^A-Za-z0-9+/=]", "", m.group(1) if m else v.replace("\\n", ""))
                 if "\n" in v or "\r" in v or len(v) > 600:
                     raise ValueError("valor inválido para " + k)
                 if v:
