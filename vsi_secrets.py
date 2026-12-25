@@ -36,6 +36,9 @@ KEYS = {
     "GOOGLE_CLIENT_ID": ("login", "Google — Client ID (OAuth, aplicativo da Web)", False), "GOOGLE_CLIENT_SECRET": ("login", "Google — Client secret", True),
     "APPLE_SERVICES_ID": ("login", "Apple — Services ID (identificador do 'Sign in with Apple')", False), "APPLE_TEAM_ID": ("login", "Apple — Team ID", False),
     "APPLE_KEY_ID": ("login", "Apple — Key ID", False), "APPLE_PRIVATE_KEY": ("login", "Apple — chave privada (.p8): cole o arquivo inteiro", True),
+    "FIREBASE_API_KEY": ("login", "Firebase — apiKey (configuração do app da Web)", False), "FIREBASE_AUTH_DOMAIN": ("login", "Firebase — authDomain (ex.: projeto.firebaseapp.com)", False),
+    "FIREBASE_PROJECT_ID": ("login", "Firebase — projectId", False), "FIREBASE_APP_ID": ("login", "Firebase — appId", False),
+    "FIREBASE_PROVIDERS": ("login", "Firebase — botões a mostrar (padrão google,apple; também microsoft, github)", False),
     "OAUTH_SIGNUP": ("login", "Quem entra com Google/Apple sem conta: auto = cria a conta · existing = só contas existentes", False),
 }
 LOCK = threading.Lock()

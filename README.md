@@ -29,6 +29,7 @@ Em *Painel → Integrações → Login social*, cole as credenciais. Os endereç
 
 - **Google** (console.cloud.google.com → APIs e serviços → Credenciais → *ID do cliente OAuth*, tipo *Aplicativo da Web*): copie *Client ID* e *Client secret* e cadastre o endereço de retorno em *URIs de redirecionamento autorizados*.
 - **Apple** (developer.apple.com, conta paga): crie um *Services ID* com *Sign in with Apple* (domínio e *Return URL* acima) e uma *Key* com *Sign in with Apple*; informe Services ID, Team ID, Key ID e cole o arquivo `.p8` inteiro.
+- **Firebase** (alternativa que reúne vários provedores): no console do Firebase ative os provedores em *Authentication → Sign-in method*, inclua o seu domínio em *Authentication → Settings → Authorized domains* e preencha `FIREBASE_API_KEY`, `FIREBASE_AUTH_DOMAIN`, `FIREBASE_PROJECT_ID`, `FIREBASE_APP_ID` (configuração do app da Web) e, se quiser, `FIREBASE_PROVIDERS` (`google,apple,microsoft,github`). Com o Firebase preenchido, os botões usam o Firebase; o servidor confere a assinatura do token (RS256, chaves públicas do Google) e o projeto. O SDK vem junto, em `static/vendor/firebase`.
 - Quem entra sem conta ganha uma conta comum (`OAUTH_SIGNUP=auto`); use `existing` para aceitar só contas já cadastradas. Uma conta existente é usada quando o provedor confirma o mesmo e-mail.
 
 Esqueceu a senha do administrador? No servidor: `cd /opt/qxmind && runuser -u qxmind -- python3 vsi_server.py --data /var/lib/qxmind --reset-admin SEU_EMAIL`.

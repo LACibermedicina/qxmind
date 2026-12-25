@@ -32,7 +32,7 @@ from collections import defaultdict, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-VERSION = "2.1.0"
+VERSION = "2.2.0"
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, APP_DIR)
 STATIC = os.path.join(APP_DIR, "static")
@@ -798,8 +798,33 @@ def oauth_cookie(val, age):
 
 
 def r_oauth_providers(r):
-    return {"providers": [{"id": p, "name": OA.PROVIDERS[p]["name"]} for p in ("apple", "google") if OA.configured(SECRETS, p)],
+    out, fb = [], OA.firebase_configured(SECRETS)
+    if fb:
+        out = [{"id": p, "name": OA.FB_PROVIDERS[p], "via": "firebase"} for p in OA.firebase_provider_ids(SECRETS)]
+    have = {x["id"] for x in out}
+    out += [{"id": p, "name": OA.PROVIDERS[p]["name"], "via": "oauth"} for p in ("apple", "google") if p not in have and OA.configured(SECRETS, p)]
+    out.sort(key=lambda x: ["apple", "google", "microsoft", "github"].index(x["id"]))
+    return {"providers": out, "firebase": OA.firebase_client_config(SECRETS) if fb else None,
             "redirect_uris": {p: oauth_redirect_uri(p) for p in OA.PROVIDERS}}
+
+
+def r_firebase_login(r):
+    if not rate_ok(r.ip, "oauth", 30, 300):
+        raise ApiError(429, "Muitas tentativas. Aguarde alguns minutos.")
+    if not OA.firebase_configured(SECRETS):
+        raise ApiError(400, "O login pelo Firebase não está configurado")
+    b = r.json()
+    nxt = b.get("next") if b.get("next") in OAUTH_NEXT else "gallery"
+    try:
+        claims = OA.verify_firebase(b.get("id_token", ""), SECRETS.get("FIREBASE_PROJECT_ID"))
+        u = oauth_user(r.conn, "firebase", claims, str(claims.get("name") or ""))
+    except OA.OAuthError as e:
+        r.conn.rollback()
+        raise ApiError(401, str(e))
+    csrf = start_session(r, r.conn, u)
+    log_event(r.conn, u["id"], "login", u["email"], "com Firebase (%s)" % claims["provider"][:30])
+    r.conn.commit()
+    return {"ok": True, "csrf": csrf, "user": public_user(u), "next": "/" if u["must_change"] else OAUTH_NEXT[nxt]}
 
 
 def r_oauth_start(r, p):
@@ -814,11 +839,12 @@ def r_oauth_start(r, p):
 
 
 def oauth_user(conn, p, claims, name):
+    pname = OA.PROVIDERS[p]["name"] if p in OA.PROVIDERS else "Firebase"
     u = conn.execute("SELECT u.* FROM user_identities i JOIN users u ON u.id=i.user_id WHERE i.provider=? AND i.sub=?", (p, claims["sub"])).fetchone()
     if not u:
         email = claims["email"]
         if not email or not claims["email_verified"] or not valid_email(email):
-            raise OA.OAuthError("Sua conta %s não informou um e-mail verificado." % OA.PROVIDERS[p]["name"])
+            raise OA.OAuthError("Sua conta %s não informou um e-mail verificado." % pname)
         u = conn.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
         if not u:
             if str(SECRETS.get("OAUTH_SIGNUP") or "auto").strip().lower() in ("existing", "existentes", "false", "0", "off", "nao", "não"):
@@ -826,7 +852,7 @@ def oauth_user(conn, p, claims, name):
             nm = (name or claims.get("name") or email.split("@")[0]).strip()[:80] or "Usuário"
             cur = conn.execute("INSERT INTO users(name,email,role,pw,created) VALUES(?,?,?,?,?)", (nm, email, "req", pw_hash(secrets.token_urlsafe(24)), utcnow()))
             u = conn.execute("SELECT * FROM users WHERE id=?", (cur.lastrowid,)).fetchone()
-            log_event(conn, u["id"], "cadastro", email, "conta criada ao entrar com %s" % OA.PROVIDERS[p]["name"])
+            log_event(conn, u["id"], "cadastro", email, "conta criada ao entrar com %s" % pname)
         conn.execute("INSERT OR IGNORE INTO user_identities(provider,sub,user_id,email,created) VALUES(?,?,?,?,?)", (p, claims["sub"], u["id"], email, utcnow()))
     if not u["active"]:
         raise OA.OAuthError("Conta desativada. Fale com um administrador.")
@@ -2266,7 +2292,7 @@ ROUTES = [  # (método, regex, função, requer_instalado)
     ("POST", r"/api/auth/login", r_login, True), ("POST", r"/api/auth/logout", r_logout, True), ("GET", r"/api/me", r_me, True),
     ("POST", r"/api/auth/token", r_token_check, True), ("POST", r"/api/auth/register", r_register, True), ("POST", r"/api/auth/request", r_request_access, True),
     ("POST", r"/api/auth/password", r_password, True),
-    ("GET", r"/api/auth/oauth/providers", r_oauth_providers, True), ("GET", r"/api/auth/oauth/(google|apple)/start", r_oauth_start, True),
+    ("GET", r"/api/auth/oauth/providers", r_oauth_providers, True), ("POST", r"/api/auth/firebase", r_firebase_login, True), ("GET", r"/api/auth/oauth/(google|apple)/start", r_oauth_start, True),
     ("GET", r"/api/auth/oauth/(google|apple)/callback", r_oauth_cb, True), ("POST", r"/api/auth/oauth/(google|apple)/callback", r_oauth_cb, True),
     ("GET", r"/api/stamps", r_stamps, True), ("POST", r"/api/stamps/upload", r_stamp_upload, True),
     ("POST", r"/api/stamps/(\d+)/(approve|reject|revoke|restore|retry)", r_stamp_action, True), ("DELETE", r"/api/stamps/(\d+)", r_stamp_delete, True),
@@ -2283,7 +2309,7 @@ ROUTES = [  # (método, regex, função, requer_instalado)
     ("GET", r"/api/admin/settings", r_settings_get, True), ("PUT", r"/api/admin/settings", r_settings_put, True), ("GET", r"/api/admin/backup", r_backup, True),
 ]
 ROUTES = [(m, re.compile("^" + p + "$"), f, i) for m, p, f, i in ROUTES]
-PUBLIC_POST = {"r_oauth_cb", "r_login", "r_public_verify", "r_token_check", "r_register", "r_request_access", "r_install"}
+PUBLIC_POST = {"r_firebase_login", "r_oauth_cb", "r_login", "r_public_verify", "r_token_check", "r_register", "r_request_access", "r_install"}
 SEC_HEADERS = {"Permissions-Policy": "camera=(), geolocation=(), microphone=(self)", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "same-origin",
                "Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; script-src 'self' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self'; frame-ancestors 'none'"}
 
@@ -2301,6 +2327,11 @@ def refresh_csp():
     vscript = "https://download.agora.io https://%s" % jd
     vconnect = "https://*.agora.io wss://*.agora.io https://*.agoraio.com wss://*.agoraio.com https://*.sd-rtn.com wss://*.sd-rtn.com https://%s wss://%s" % (jd, jd)
     SEC_HEADERS["Permissions-Policy"] = 'camera=(self "https://%s"), microphone=(self "https://%s"), geolocation=(), display-capture=(self "https://%s")' % (jd, jd, jd)   # câmera/microfone para videochamada
+    fbd = (SECRETS.get("FIREBASE_AUTH_DOMAIN") if SECRETS and OA.firebase_configured(SECRETS) else "") or ""
+    if fbd and re.match(r"^[A-Za-z0-9.-]+$", fbd):   # login pelo Firebase: SDK local, APIs do Google e a janela do authDomain
+        vscript += " https://apis.google.com"
+        vconnect += " https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com"
+        jd = jd + " https://" + fbd
     SEC_HEADERS["Content-Security-Policy"] = ("default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: %s; script-src 'self' https://cdnjs.cloudflare.com %s; "
                                               "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self' %s %s; worker-src 'self' blob:; manifest-src 'self'; "
                                               "frame-src blob: https://%s; frame-ancestors 'none'") % (extra, vscript, extra, vconnect, jd)
@@ -2451,7 +2482,7 @@ class Handler(BaseHTTPRequestHandler):
                     self._uid = r.user["id"] if r.user else None
                     if m != "GET" and r.user and fn.__name__ not in PUBLIC_POST and not hmac.compare_digest(self.headers.get("X-CSRF-Token", ""), r.csrf or ""):
                         raise ApiError(403, "Token CSRF inválido. Recarregue a página.")
-                if r.user and r.user["must_change"] and fn.__name__ not in ("r_me", "r_password", "r_logout", "r_oauth_cb", "r_oauth_start", "r_oauth_providers"):
+                if r.user and r.user["must_change"] and fn.__name__ not in ("r_me", "r_password", "r_logout", "r_oauth_cb", "r_oauth_start", "r_oauth_providers", "r_firebase_login"):
                     raise ApiError(403, "Troque a senha provisória antes de continuar")
                 args = [int(g) if g.isdigit() else g for g in mt.groups()]
                 res = fn(r, *args)

@@ -35,10 +35,28 @@ def fake_post(url, data, timeout=15):
     claims = json.loads(OA.b64u_dec(data["code"]))
     return {"id_token": "e30." + OA.b64u(json.dumps(claims).encode()) + ".x"}
 OA.exchange.__defaults__ = (fake_post,)
+import os
+if os.environ.get("QX_TEST_RSA"):
+    from cryptography.hazmat.primitives import serialization
+    pk = serialization.load_pem_public_key(open(os.environ["QX_TEST_RSA"]).read().encode()).public_numbers()
+    OA.firebase_keys = lambda force=False: {"k1": (pk.n, pk.e)}
 sys.argv = ["vsi_server.py"] + sys.argv[1:]
 import vsi_server; vsi_server.main()
 ''' % (HERE, T + "/pub.pem"))
 if PUB: open(T + "/pub.pem", "w").write(PUB)
+if PEM:
+    from cryptography.hazmat.primitives.asymmetric import rsa, padding
+    from cryptography.hazmat.primitives import hashes
+    RSA = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    open(T + "/rsa.pem", "w").write(RSA.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo).decode())
+    OTHER = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+def fbtok(key=None, kid="k1", **kw):
+    now = int(time.time())
+    c = {"iss": "https://securetoken.google.com/qx-proj", "aud": "qx-proj", "iat": now, "auth_time": now, "exp": now + 3600, "sub": "uid-1", "email": "fb@gmail.com", "email_verified": True, "name": "Fire Base", "firebase": {"sign_in_provider": "google.com"}}
+    c.update(kw); e = lambda o: base64.urlsafe_b64encode(json.dumps(o).encode()).rstrip(b"=").decode()
+    si = e({"alg": "RS256", "kid": kid, "typ": "JWT"}) + "." + e(c)
+    sig = (key or RSA).sign(si.encode(), padding.PKCS1v15(), hashes.SHA256())
+    return si + "." + base64.urlsafe_b64encode(sig).rstrip(b"=").decode()
 json.dump({"admin_name": "Admin", "admin_email": "admin@x.com", "admin_password": "senha-admin-forte-1", "base_url": "https://qxmind.exemplo"}, open(T + "/i.json", "w"))
 
 def req(m, path, body=None, h=None, form=None):
@@ -65,7 +83,7 @@ def claims_g(q, **kw):
 def me(sid):
     return req("GET", "/api/me", h={"Cookie": "vsi_sid=" + sid})[1].get("user", {})
 
-proc = subprocess.Popen([sys.executable, T + "/run.py", "--port", str(PORT), "--data", D, "--unattended", T + "/i.json"], cwd=HERE, stdout=open(T + "/log", "w"), stderr=subprocess.STDOUT)
+proc = subprocess.Popen([sys.executable, T + "/run.py", "--port", str(PORT), "--data", D, "--unattended", T + "/i.json"], cwd=HERE, stdout=open(T + "/log", "w"), stderr=subprocess.STDOUT, env=dict(os.environ, QX_TEST_RSA=T + "/rsa.pem" if PEM else ""))
 try:
     for _ in range(200):
         try:
@@ -117,6 +135,21 @@ try:
         ok(s == 303 and loc == "/static/learn.html" and u.get("name") == "Maria Silva" and u.get("email") == "abc@privaterelay.appleid.com", "Apple: retorno por POST vindo da Apple, client_secret ES256 conferido, nome salvo", (s, loc, j, u))
     else:
         print("  (Apple pulada: biblioteca cryptography ausente para gerar a chave de teste)")
+    if PEM:
+        s, j, _, _ = req("POST", "/api/auth/firebase", {"id_token": fbtok()}); ok(s == 400, "Firebase sem configuração: recusa", j)
+        req("PUT", "/api/admin/integrations", {"values": {"FIREBASE_API_KEY": "AIzaFake", "FIREBASE_AUTH_DOMAIN": "qx-proj.firebaseapp.com", "FIREBASE_PROJECT_ID": "qx-proj", "FIREBASE_APP_ID": "1:2:web:3", "FIREBASE_PROVIDERS": "google,apple,microsoft"}}, A)
+        c = http.client.HTTPConnection("127.0.0.1", PORT); c.request("GET", "/static/learn.html"); rr = c.getresponse(); rr.read(); csp = rr.getheader("Content-Security-Policy") or ""
+        ok("https://qx-proj.firebaseapp.com" in csp and "identitytoolkit.googleapis.com" in csp and "apis.google.com" in csp, "CSP libera só o Firebase do projeto configurado", csp)
+        pv = req("GET", "/api/auth/oauth/providers")[1]
+        ok([(p["id"], p["via"]) for p in pv["providers"]] == [("apple", "firebase"), ("google", "firebase"), ("microsoft", "firebase")] and pv["firebase"]["projectId"] == "qx-proj", "com Firebase, os botões passam a usar o Firebase", pv)
+        s, j, _, cs = req("POST", "/api/auth/firebase", {"id_token": fbtok(), "next": "panel"}); u = me(ck(cs, "vsi_sid") or "x")
+        ok(s == 200 and j.get("next") == "/#/dash" and u.get("email") == "fb@gmail.com" and u.get("name") == "Fire Base", "Firebase: token válido abre a sessão e cria a conta", (s, j, u))
+        for lab, tk in (("assinatura de outra chave", fbtok(OTHER)), ("outro projeto", fbtok(aud="outro", iss="https://securetoken.google.com/outro")), ("expirado", fbtok(exp=int(time.time()) - 10)),
+                        ("chave desconhecida", fbtok(kid="zz")), ("adulterado", fbtok()[:-8] + "AAAAAAAA"), ("lixo", "abc.def")):
+            s, j, _, cs = req("POST", "/api/auth/firebase", {"id_token": tk}); ok(s == 401 and not ck(cs, "vsi_sid"), "Firebase: recusa token " + lab, (s, j))
+        s, j, _, cs = req("POST", "/api/auth/firebase", {"id_token": fbtok(sub="uid-2", email="admin@x.com", email_verified=False)}); ok(s == 401 and "verificado" in j.get("error", ""), "Firebase: e-mail não verificado não entra em conta existente", j)
+        s, j, _, cs = req("POST", "/api/auth/firebase", {"id_token": fbtok(sub="uid-3", email="admin@x.com")}); ok(me(ck(cs, "vsi_sid") or "x").get("role") == "adm", "Firebase: e-mail verificado entra na conta existente")
+        c = http.client.HTTPConnection("127.0.0.1", PORT); c.request("GET", "/static/vendor/firebase/firebase-auth-compat.js"); rr = c.getresponse(); ok(rr.status == 200 and len(rr.read()) > 100000, "SDK do Firebase servido pelo próprio servidor")
     s, _, _, _ = req("POST", "/api/auth/login", {"email": "x"}, h={"Origin": "https://appleid.apple.com"}); ok(s == 403, "outras rotas continuam recusando origem externa")
 finally:
     proc.send_signal(signal.SIGTERM)

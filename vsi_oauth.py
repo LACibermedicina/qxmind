@@ -193,3 +193,77 @@ def exchange(store, p, code, redirect_uri, nonce, post=_post):
     if not tok.get("id_token"):
         raise OAuthError("O provedor não devolveu a identificação")
     return read_claims(p, tok["id_token"], client_id(store, p), nonce)
+
+
+# ---------------------------------------------------------------- Firebase Authentication (token emitido no navegador)
+import hmac
+
+FB_JWKS = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"
+FB_PROVIDERS = {"google": "Google", "apple": "Apple", "microsoft": "Microsoft", "github": "GitHub"}
+_FBK = {"keys": {}, "exp": 0.0}
+_DI = bytes.fromhex("3031300d060960864801650304020105000420")   # DigestInfo SHA-256 (PKCS#1 v1.5)
+
+
+def firebase_configured(store):
+    return bool(store.get("FIREBASE_API_KEY") and store.get("FIREBASE_AUTH_DOMAIN") and store.get("FIREBASE_PROJECT_ID"))
+
+
+def firebase_client_config(store):
+    return {"apiKey": store.get("FIREBASE_API_KEY"), "authDomain": store.get("FIREBASE_AUTH_DOMAIN"), "projectId": store.get("FIREBASE_PROJECT_ID"), "appId": store.get("FIREBASE_APP_ID")}
+
+
+def firebase_provider_ids(store):
+    raw = store.get("FIREBASE_PROVIDERS") or "google,apple"
+    return [p for p in dict.fromkeys(x.strip().lower() for x in raw.replace(";", ",").split(",")) if p in FB_PROVIDERS]
+
+
+def firebase_keys(force=False):
+    """Chaves públicas do Firebase (JWK), com cache pelo tempo que o Google indica."""
+    if not force and _FBK["keys"] and time.time() < _FBK["exp"]:
+        return _FBK["keys"]
+    try:
+        with urllib.request.urlopen(urllib.request.Request(FB_JWKS, headers={"User-Agent": "QXMind"}), timeout=10) as r:
+            j, cc = json.loads(r.read().decode()), r.headers.get("Cache-Control", "")
+    except (OSError, ValueError) as e:
+        if _FBK["keys"]:
+            return _FBK["keys"]
+        raise OAuthError("Não foi possível obter as chaves do Firebase: %s" % e.__class__.__name__)
+    m = re.search(r"max-age=(\d+)", cc)
+    keys = {k["kid"]: (int.from_bytes(b64u_dec(k["n"]), "big"), int.from_bytes(b64u_dec(k["e"]), "big")) for k in j.get("keys", []) if k.get("kty") == "RSA" and k.get("kid")}
+    _FBK.update(keys=keys, exp=time.time() + min(int(m.group(1)) if m else 3600, 86400))
+    return keys
+
+
+def rs256_ok(n, e, msg, sig):
+    k = (n.bit_length() + 7) // 8
+    if len(sig) != k or k < 256:
+        return False
+    em = pow(int.from_bytes(sig, "big"), e, n).to_bytes(k, "big")
+    want = b"\x00\x01" + b"\xff" * (k - 3 - len(_DI) - 32) + b"\x00" + _DI + hashlib.sha256(msg).digest()
+    return hmac.compare_digest(em, want)
+
+
+def verify_firebase(token, project, now=None):
+    try:
+        h64, c64, s64 = str(token).split(".")
+        hdr, claims, sig = json.loads(b64u_dec(h64)), json.loads(b64u_dec(c64)), b64u_dec(s64)
+    except (ValueError, TypeError):
+        raise OAuthError("Identificação do Firebase inválida")
+    if hdr.get("alg") != "RS256":
+        raise OAuthError("Identificação do Firebase inválida (algoritmo)")
+    keys = firebase_keys()
+    if hdr.get("kid") not in keys:
+        keys = firebase_keys(force=True)   # o Google troca as chaves periodicamente
+    if hdr.get("kid") not in keys or not rs256_ok(*keys[hdr["kid"]], (h64 + "." + c64).encode(), sig):
+        raise OAuthError("Assinatura do Firebase não confere")
+    now = now or time.time()
+    if claims.get("aud") != project or claims.get("iss") != "https://securetoken.google.com/" + project:
+        raise OAuthError("Identificação emitida para outro projeto do Firebase")
+    if int(claims.get("exp", 0)) < now or int(claims.get("iat", 0)) > now + 300 or int(claims.get("auth_time", 0)) > now + 300:
+        raise OAuthError("Identificação do Firebase expirada. Tente de novo.")
+    if not claims.get("sub") or len(str(claims["sub"])) > 128:
+        raise OAuthError("Identificação do Firebase sem usuário")
+    claims["email_verified"] = claims.get("email_verified") is True
+    claims["email"] = str(claims.get("email") or "").strip().lower()
+    claims["provider"] = str((claims.get("firebase") or {}).get("sign_in_provider") or "")
+    return claims

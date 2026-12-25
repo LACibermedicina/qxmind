@@ -1,7 +1,7 @@
 {
   "name": "m3d-qxmind-desktop",
   "productName": "QXMind",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Aplicativo de computador (Windows, macOS e Linux) para a galeria QXMind e o sistema de selos.",
   "main": "main.js",
   "author": "QXMind",
