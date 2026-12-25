@@ -1,0 +1,3 @@
+Coloque aqui os ícones oficiais dos provedores, em SVG, com estes nomes: google.svg, microsoft.svg, apple.svg, github.svg.
+Use os arquivos dos kits de marca de cada empresa (Google Identity, Microsoft identity platform, Apple Sign in with Apple, GitHub logos).
+Os botões mostram o ícone automaticamente quando o arquivo existe.

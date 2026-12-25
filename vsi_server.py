@@ -18,6 +18,7 @@ limite de taxa, CSP, verificação de Origin, caminhos de arquivo aleatórios.
 """
 import argparse, ipaddress, base64, hashlib, hmac, json, mimetypes, os, queue, re, secrets, shutil, sqlite3
 import sys, tempfile, threading, time, traceback, calendar
+from html import escape as html_escape
 import vsi_env as ENV
 import vsi_selfcheck as SC
 import vsi_update
@@ -32,7 +33,7 @@ from collections import defaultdict, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-VERSION = "2.2.0"
+VERSION = "2.3.0"
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, APP_DIR)
 STATIC = os.path.join(APP_DIR, "static")
@@ -236,6 +237,7 @@ def migrate(conn):
         for name, ddl in add.items():
             if name not in have:
                 conn.execute("ALTER TABLE %s ADD COLUMN %s %s" % (tbl, name, ddl))
+    conn.execute("CREATE TABLE IF NOT EXISTS login_links(token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, next TEXT, expires REAL NOT NULL, used INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL)")
     conn.execute("CREATE TABLE IF NOT EXISTS user_identities(provider TEXT NOT NULL, sub TEXT NOT NULL, user_id INTEGER NOT NULL, email TEXT, created TEXT NOT NULL, PRIMARY KEY(provider, sub))")
     conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_username ON users(username) WHERE username IS NOT NULL")
     conn.commit()
@@ -803,8 +805,9 @@ def r_oauth_providers(r):
         out = [{"id": p, "name": OA.FB_PROVIDERS[p], "via": "firebase"} for p in OA.firebase_provider_ids(SECRETS)]
     have = {x["id"] for x in out}
     out += [{"id": p, "name": OA.PROVIDERS[p]["name"], "via": "oauth"} for p in ("apple", "google") if p not in have and OA.configured(SECRETS, p)]
-    out.sort(key=lambda x: ["apple", "google", "microsoft", "github"].index(x["id"]))
-    return {"providers": out, "firebase": OA.firebase_client_config(SECRETS) if fb else None,
+    out.sort(key=lambda x: ["google", "microsoft", "apple", "github"].index(x["id"]))
+    icons = {x["id"]: True for x in out if os.path.isfile(os.path.join(STATIC, "brand", "sso", x["id"] + ".svg"))}
+    return {"providers": out, "icons": icons, "magic": bool(MAILER and MAILER.configured()), "firebase": OA.firebase_client_config(SECRETS) if fb else None,
             "redirect_uris": {p: oauth_redirect_uri(p) for p in OA.PROVIDERS}}
 
 
@@ -890,6 +893,52 @@ def r_oauth_cb(r, p):
     except OA.OAuthError as e:
         r.conn.rollback()
         return ("redirect", OAUTH_ERR[nxt] % quote(str(e)), clear)
+
+
+# ---------------------------------------------------------------- link de acesso por e-mail ("continuar com e-mail")
+MAGIC_TTL = 900
+
+
+def r_magic_send(r):
+    b = r.json()
+    who = str(b.get("email") or "").strip().lower()[:200]
+    nxt = b.get("next") if b.get("next") in OAUTH_NEXT else "gallery"
+    if not MAILER.configured():
+        raise ApiError(400, "O envio de e-mail não está configurado. Entre com a senha.")
+    if not who or not rate_ok(r.ip, "magic", 6, 900) or not rate_ok("m:" + who, "magic", 3, 900):
+        raise ApiError(429, "Muitos pedidos de link. Aguarde alguns minutos.")
+    u = r.conn.execute("SELECT * FROM users WHERE (email=? OR username=?) AND active=1", (who, who)).fetchone()
+    if u and valid_email(u["email"]):
+        tok = secrets.token_urlsafe(32)
+        r.conn.execute("DELETE FROM login_links WHERE expires<?", (time.time(),))
+        r.conn.execute("INSERT INTO login_links(token_hash,user_id,next,expires,created) VALUES(?,?,?,?,?)", (hashlib.sha256(tok.encode()).hexdigest(), u["id"], nxt, time.time() + MAGIC_TTL, utcnow()))
+        link = "%s/static/learn.html?magic=%s" % ((CFG.get("base_url") or "http://127.0.0.1:%d" % PORT[0]).rstrip("/"), tok)
+        txt = ("Olá, %s.\n\nPara entrar no QXMind, abra o link abaixo (vale por 15 minutos e só uma vez):\n%s\n\n"
+               "Se você não pediu, ignore esta mensagem: ninguém entra sem abrir o link.") % (u["name"], link)
+        htm = ('<p>Olá, %s.</p><p><a href="%s" style="display:inline-block;padding:12px 22px;background:#1c766b;color:#fff;border-radius:999px;text-decoration:none;font-weight:700">Entrar no QXMind</a></p>'
+               '<p style="color:#555">O link vale por 15 minutos e só uma vez. Se você não pediu, ignore esta mensagem.</p>') % (html_escape(u["name"]), html_escape(link))
+        MAILER.enqueue(r.conn, u["email"], "Seu link de acesso ao QXMind", txt, htm, kind="login")
+        log_event(r.conn, u["id"], "login_link", u["email"], "link de acesso enviado")
+        r.conn.commit()
+        kick_mail()
+    return {"ok": True, "message": "Se houver uma conta com esse e-mail, enviamos um link de acesso. Ele vale por 15 minutos."}
+
+
+def r_magic_confirm(r):
+    tok = str(r.json().get("token") or "")
+    if not rate_ok(r.ip, "magicc", 20, 900):
+        raise ApiError(429, "Muitas tentativas. Aguarde alguns minutos.")
+    row = r.conn.execute("SELECT * FROM login_links WHERE token_hash=?", (hashlib.sha256(tok.encode()).hexdigest(),)).fetchone() if 20 <= len(tok) <= 80 else None
+    if not row or row["used"] or row["expires"] < time.time():
+        raise ApiError(401, "Este link é inválido, já foi usado ou expirou. Peça outro.")
+    cur = r.conn.execute("UPDATE login_links SET used=1 WHERE token_hash=? AND used=0", (row["token_hash"],))
+    u = r.conn.execute("SELECT * FROM users WHERE id=? AND active=1", (row["user_id"],)).fetchone()
+    if cur.rowcount != 1 or not u:
+        raise ApiError(401, "Este link é inválido, já foi usado ou expirou. Peça outro.")
+    csrf = start_session(r, r.conn, u)
+    log_event(r.conn, u["id"], "login", u["email"], "com link por e-mail")
+    r.conn.commit()
+    return {"ok": True, "csrf": csrf, "user": public_user(u), "next": "/" if u["must_change"] else OAUTH_NEXT.get(row["next"], "/static/learn.html")}
 
 
 def r_logout(r):
@@ -2292,7 +2341,8 @@ ROUTES = [  # (método, regex, função, requer_instalado)
     ("POST", r"/api/auth/login", r_login, True), ("POST", r"/api/auth/logout", r_logout, True), ("GET", r"/api/me", r_me, True),
     ("POST", r"/api/auth/token", r_token_check, True), ("POST", r"/api/auth/register", r_register, True), ("POST", r"/api/auth/request", r_request_access, True),
     ("POST", r"/api/auth/password", r_password, True),
-    ("GET", r"/api/auth/oauth/providers", r_oauth_providers, True), ("POST", r"/api/auth/firebase", r_firebase_login, True), ("GET", r"/api/auth/oauth/(google|apple)/start", r_oauth_start, True),
+    ("GET", r"/api/auth/oauth/providers", r_oauth_providers, True), ("POST", r"/api/auth/firebase", r_firebase_login, True),
+    ("POST", r"/api/auth/magic", r_magic_send, True), ("POST", r"/api/auth/magic/confirm", r_magic_confirm, True), ("GET", r"/api/auth/oauth/(google|apple)/start", r_oauth_start, True),
     ("GET", r"/api/auth/oauth/(google|apple)/callback", r_oauth_cb, True), ("POST", r"/api/auth/oauth/(google|apple)/callback", r_oauth_cb, True),
     ("GET", r"/api/stamps", r_stamps, True), ("POST", r"/api/stamps/upload", r_stamp_upload, True),
     ("POST", r"/api/stamps/(\d+)/(approve|reject|revoke|restore|retry)", r_stamp_action, True), ("DELETE", r"/api/stamps/(\d+)", r_stamp_delete, True),
@@ -2309,7 +2359,7 @@ ROUTES = [  # (método, regex, função, requer_instalado)
     ("GET", r"/api/admin/settings", r_settings_get, True), ("PUT", r"/api/admin/settings", r_settings_put, True), ("GET", r"/api/admin/backup", r_backup, True),
 ]
 ROUTES = [(m, re.compile("^" + p + "$"), f, i) for m, p, f, i in ROUTES]
-PUBLIC_POST = {"r_firebase_login", "r_oauth_cb", "r_login", "r_public_verify", "r_token_check", "r_register", "r_request_access", "r_install"}
+PUBLIC_POST = {"r_magic_send", "r_magic_confirm", "r_firebase_login", "r_oauth_cb", "r_login", "r_public_verify", "r_token_check", "r_register", "r_request_access", "r_install"}
 SEC_HEADERS = {"Permissions-Policy": "camera=(), geolocation=(), microphone=(self)", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "same-origin",
                "Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; script-src 'self' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self'; frame-ancestors 'none'"}
 

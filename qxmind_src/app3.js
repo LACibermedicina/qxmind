@@ -81,7 +81,7 @@ const ACT={
  export:()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(DB,null,1)],{type:'application/json'}));a.download='qxmind-m3d-backup.json';a.click()},
  import:async el=>{if(SRV.on)return toast(t('srvNoLocal'));try{const d=JSON.parse(await el.files[0].text());if(!d||d.v!==1||!d.users)throw 0;DB=d;VCACHE=null;save();toast(t('saved'));location.reload()}catch(e){toast(t('invalidFile'))}},
  reset:()=>{if(SRV.on)return toast(t('srvNoLocal'));if(confirm(t('confirmReset'))){store.del(DBK);Auth.clear();location.reload()}}};
-Object.assign(ACT,SOCACT,STACT);
+Object.assign(ACT,SOCACT,STACT,{magicSend:()=>magicSend(),magicGo:()=>magicGo(),lgBack:()=>lgBack(),lgReset:()=>{history.replaceState(null,'',location.pathname);render()}});
 document.addEventListener('click',e=>{const a=e.target.closest('[data-act]'),g=e.target.closest('[data-go]');
  if(a&&!['INPUT','SELECT','TEXTAREA'].includes(a.tagName)){e.preventDefault();Promise.resolve(ACT[a.dataset.act]&&ACT[a.dataset.act](a,e)).catch(er=>{console.error(er);toast(String(er.message||er))});return}
  if(g&&!e.target.closest('input,select,textarea')){const h=g.dataset.go;e.preventDefault();go(h)}});
@@ -102,6 +102,7 @@ function upInput(el){const U=S.up,k=el.dataset.up,i=+el.dataset.i,val=el.type===
  if(k==='dstitle')U.dsteps[i].title=val;else if(k==='dstext')U.dsteps[i].text=val;else if(k==='cuta'||k==='cutb'){const n=parseTime(val);if(!isNaN(n))U.cuts[i][k==='cuta'?0:1]=n}else if(k==='durtxt'){const n=parseTime(val);if(!isNaN(n))U.dur=n}else if(k==='lvl')U.lvl=+val;else U[k]=val;
  if(k==='seal'||k==='vis'){refreshUp()}}
 document.addEventListener('submit',async e=>{const f=e.target.closest('form[data-form]');if(!f)return;e.preventDefault();const d=Object.fromEntries(new FormData(f).entries()),k=f.dataset.form;
+ if(k==='login'&&SRV.on&&$('#lgs2')&&$('#lgs2').hidden){const em=String(d.email||'').trim();if(!em){$('#lerr').textContent=t('typeEmail');return $('#lgem').focus()}$('#lgwho').textContent=em;$('#lgs1').hidden=true;$('#lgs2').hidden=false;$('#lgbtn').textContent=t('login');$('#lerr').textContent='';$('#lgmagic').hidden=!SRV.magic;setTimeout(()=>$('#lgpw').focus(),30);return}
  try{if(k==='login')await doLogin(d.email,d.password);
  else if(k==='signup'){const email=d.email.trim().toLowerCase();if(DB.users.some(u=>u.email===email))return toast(t('emailTaken'));const salt=Auth.newSalt();const u={id:uid('u'),name:d.name.trim(),email,role:['resident','intern','other'].includes(d.role)?d.role:'other',salt,hash:await Auth.hashPw(d.password,salt),active:true,created:new Date().toISOString()};DB.users.push(u);save();await doLogin(email,d.password)}
  else if(k==='search'){S.q=d.q.trim();if(S.q)go('search/'+encodeURIComponent(S.q));else go('')}
@@ -109,9 +110,12 @@ document.addEventListener('submit',async e=>{const f=e.target.closest('form[data
  else if(k==='comment'){DB.comments.push({id:uid('c'),vid:S.cur.id,user:auth.user.id,name:auth.user.name,t:Math.floor(S.pl?S.pl.t:0),text:d.text.trim(),ts:new Date().toISOString(),likes:0,replies:[]});save();refreshPanel();S.markers&&S.markers()}
  else if(k==='newpl'){DB.playlists.push({id:uid('p'),name:d.name.trim(),owner:auth.user.id,items:[]});save();render()}
  else if(k==='grag'){S.grq=d.q;$('#grres').innerHTML=graphRagView(d.q).s}}catch(er){console.error(er);toast(String(er.message||er))}});
+async function magicSend(){const em=$('#lgem').value.trim(),b=$('#lgmagic'),e=$('#lerr');b.disabled=true;try{const r=await srvApi('/api/auth/magic',{body:{email:em,next:'gallery'}});e.style.color='var(--ok,#1c766b)';e.textContent=r.message}catch(x){e.style.color='';e.textContent=x.message}finally{b.disabled=false}}
+async function magicGo(){const tok=new URLSearchParams(location.search).get('magic'),e=$('#lerr');try{const r=await srvApi('/api/auth/magic/confirm',{body:{token:tok}});history.replaceState(null,'',location.pathname);location.href=r.next||'/static/learn.html'}catch(x){e.textContent=x.message}}
+function lgBack(){$('#lgs1').hidden=false;$('#lgs2').hidden=true;$('#lgbtn').textContent=t('continueEmail');$('#lgmagic').hidden=true;$('#lerr').textContent='';$('#lgpw').value='';$('#lgem').focus()}
 async function ssoFill(){const box=$('#sso');if(!box)return;const show=m=>{const x=$('#lerr');if(x)x.textContent=m};const e=new URLSearchParams(location.search).get('login_error');if(e)show(e);
  if(!window.QXFB)await new Promise(ok=>{const s=document.createElement('script');s.src='/static/fb-login.js';s.onload=s.onerror=ok;document.head.appendChild(s)});
- if(window.QXFB)QXFB.mount(box,'gallery',t('signInWith'),show)}
+ if(window.QXFB)await QXFB.mount(box,'gallery',t('continueWith'),show,j=>{SRV.magic=!!j.magic;const o=$('#lgor');if(o)o.hidden=!(j.providers||[]).length})}
 async function srvLogin(email,pw){const err=$('#lerr');try{const r=await srvApi('/api/auth/login',{body:{email:String(email).trim(),password:pw}});SRV.csrf=r.csrf;if(r.must_change||(r.user&&r.user.must_change)){location.href='/';return}SRV.logged=true;await srvLoad();allVideos();go('');render()}catch(e){const m=e.status===401?t('badLogin'):(e.message||t('badLogin'));if(err)err.textContent=m;toast(m)}}
 async function doLogin(email,pw){if(SRV.on)return srvLogin(email,pw);const u=DB.users.find(x=>x.email===String(email).trim().toLowerCase());const err=$('#lerr');
  if(!u||!u.active||await Auth.hashPw(pw,u.salt)!==u.hash){if(err)err.textContent=t('badLogin');return toast(t('badLogin'))}

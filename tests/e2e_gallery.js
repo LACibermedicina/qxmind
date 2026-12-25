@@ -18,7 +18,7 @@ const J=async p=>(await fetch(p)).json();
 const SRT='1\n00:00:01,000 --> 00:00:04,000\nPaciente em decúbito dorsal com a cabeça fixada em três pontos.\n\n2\n00:00:40,000 --> 00:00:44,000\nAgora a incisão atrás da linha do cabelo.\n\n3\n00:01:36,000 --> 00:01:41,000\nFaça a craniotomia com o craniótomo e irrigue sempre.\n\n4\n00:02:50,000 --> 00:02:56,000\nAbra a dura-máter em forma de C e identifique a veia sylviana.\n\n5\n00:04:40,000 --> 00:04:46,000\nPara finalizar, o fechamento da dura e a fixação do retalho com placas.';
 (async()=>{await sleep(1200);const M=window.__m3d;
  ok(M.SRV.on===true,'o app detecta o servidor e usa o modo servidor');
- await M.render();ok(app.innerHTML.includes('data-form="login"')&&!app.innerHTML.includes('data-act="demo"')&&app.innerHTML.includes('conta do servidor'),'sem login: tela de entrada com contas do servidor (sem contas de demonstração)');
+ await M.render();ok(app.innerHTML.includes('data-form="login"')&&!app.innerHTML.includes('data-act="demo"')&&app.innerHTML.includes('id="sso"')&&app.innerHTML.includes('id="lgs2"'),'sem login: tela de entrada do servidor (provedores, e-mail e senha; sem contas de demonstração)');
  if(STEP==='admin')await M.doLogin(process.env.EMAIL,'senha-errada-000'),ok(!M.auth.user,'senha errada é recusada pelo servidor');
  await M.doLogin(process.env.EMAIL,process.env.PASSWORD);
  ok(M.auth.user&&M.auth.user.email===process.env.EMAIL&&M.SRV.logged,'login com a conta do servidor',M.auth.user&&M.auth.user.role);

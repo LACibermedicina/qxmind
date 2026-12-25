@@ -99,7 +99,7 @@ try:
     sec = [x for x in j.get("secrets", []) if x.get("name") in ("GOOGLE_CLIENT_SECRET", "APPLE_PRIVATE_KEY")]
     ok(sec and all(x["set"] and "segredo-google" not in json.dumps(x) and "BEGIN" not in json.dumps(x) and len(x["masked"]) < 12 for x in sec), "segredos não voltam para a tela", sec)
     pv = req("GET", "/api/auth/oauth/providers")[1]
-    ok([p["id"] for p in pv["providers"]] == (["apple", "google"] if PEM else ["google"]) and pv["redirect_uris"]["google"] == "https://qxmind.exemplo/api/auth/oauth/google/callback", "botões aparecem e o endereço de retorno usa o domínio configurado", pv)
+    ok([p["id"] for p in pv["providers"]] == (["google", "apple"] if PEM else ["google"]) and pv["redirect_uris"]["google"] == "https://qxmind.exemplo/api/auth/oauth/google/callback", "botões aparecem e o endereço de retorno usa o domínio configurado", pv)
 
     s, loc, q, bind, cs = start("google")
     ok(s == 303 and loc.startswith("https://accounts.google.com/o/oauth2/v2/auth?") and q["client_id"] == "cid.apps.googleusercontent.com" and q["redirect_uri"].endswith("/google/callback") and q["state"] and q["nonce"] and bind, "início: vai ao Google com estado, nonce e cookie de vínculo", loc)
@@ -141,7 +141,7 @@ try:
         c = http.client.HTTPConnection("127.0.0.1", PORT); c.request("GET", "/static/learn.html"); rr = c.getresponse(); rr.read(); csp = rr.getheader("Content-Security-Policy") or ""
         ok("https://qx-proj.firebaseapp.com" in csp and "identitytoolkit.googleapis.com" in csp and "apis.google.com" in csp, "CSP libera só o Firebase do projeto configurado", csp)
         pv = req("GET", "/api/auth/oauth/providers")[1]
-        ok([(p["id"], p["via"]) for p in pv["providers"]] == [("apple", "firebase"), ("google", "firebase"), ("microsoft", "firebase")] and pv["firebase"]["projectId"] == "qx-proj", "com Firebase, os botões passam a usar o Firebase", pv)
+        ok([(p["id"], p["via"]) for p in pv["providers"]] == [("google", "firebase"), ("microsoft", "firebase"), ("apple", "firebase")] and pv["firebase"]["projectId"] == "qx-proj", "com Firebase, os botões passam a usar o Firebase", pv)
         s, j, _, cs = req("POST", "/api/auth/firebase", {"id_token": fbtok(), "next": "panel"}); u = me(ck(cs, "vsi_sid") or "x")
         ok(s == 200 and j.get("next") == "/#/dash" and u.get("email") == "fb@gmail.com" and u.get("name") == "Fire Base", "Firebase: token válido abre a sessão e cria a conta", (s, j, u))
         for lab, tk in (("assinatura de outra chave", fbtok(OTHER)), ("outro projeto", fbtok(aud="outro", iss="https://securetoken.google.com/outro")), ("expirado", fbtok(exp=int(time.time()) - 10)),
@@ -150,6 +150,26 @@ try:
         s, j, _, cs = req("POST", "/api/auth/firebase", {"id_token": fbtok(sub="uid-2", email="admin@x.com", email_verified=False)}); ok(s == 401 and "verificado" in j.get("error", ""), "Firebase: e-mail não verificado não entra em conta existente", j)
         s, j, _, cs = req("POST", "/api/auth/firebase", {"id_token": fbtok(sub="uid-3", email="admin@x.com")}); ok(me(ck(cs, "vsi_sid") or "x").get("role") == "adm", "Firebase: e-mail verificado entra na conta existente")
         c = http.client.HTTPConnection("127.0.0.1", PORT); c.request("GET", "/static/vendor/firebase/firebase-auth-compat.js"); rr = c.getresponse(); ok(rr.status == 200 and len(rr.read()) > 100000, "SDK do Firebase servido pelo próprio servidor")
+    import sqlite3
+    s, j, _, _ = req("POST", "/api/auth/magic", {"email": "admin@x.com"}); ok(s == 400 and "configurado" in j.get("error", ""), "link por e-mail sem SMTP: avisa para usar a senha", j)
+    req("PUT", "/api/admin/integrations", {"values": {"SMTP_HOST": "127.0.0.1", "SMTP_PORT": "9"}}, A)
+    ok(req("GET", "/api/auth/oauth/providers")[1].get("magic") is True, "com SMTP, a tela oferece o link por e-mail")
+    s1, j1, _, _ = req("POST", "/api/auth/magic", {"email": "admin@x.com", "next": "panel"}); s2, j2, _, _ = req("POST", "/api/auth/magic", {"email": "ninguem@x.com"})
+    ok(s1 == s2 == 200 and j1 == j2, "resposta igual para e-mail cadastrado ou não (não revela contas)", (j1, j2))
+    db = sqlite3.connect(D + "/vsi.db"); rows = db.execute("SELECT to_addr, body_text FROM mail_queue WHERE kind='login'").fetchall()
+    ok(len(rows) == 1 and rows[0][0] == "admin@x.com" and "/static/learn.html?magic=" in rows[0][1], "só a conta existente recebe o e-mail, com o link", rows)
+    tok = re.search(r"magic=([A-Za-z0-9_-]+)", rows[0][1]).group(1) if rows else ""
+    ok(not db.execute("SELECT 1 FROM login_links WHERE token_hash=?", (tok,)).fetchone(), "o link não fica gravado em claro no banco")
+    s, j, _, cs = req("POST", "/api/auth/magic/confirm", {"token": tok}); u = me(ck(cs, "vsi_sid") or "x")
+    ok(s == 200 and j.get("next") == "/#/dash" and u.get("email") == "admin@x.com", "abrir o link e confirmar entra na conta", (s, j))
+    s, j, _, cs = req("POST", "/api/auth/magic/confirm", {"token": tok}); ok(s == 401 and not ck(cs, "vsi_sid"), "o link só vale uma vez", j)
+    req("POST", "/api/auth/magic", {"email": "admin@x.com"}); rows = db.execute("SELECT body_text FROM mail_queue WHERE kind='login' ORDER BY id DESC").fetchall()
+    tok2 = re.search(r"magic=([A-Za-z0-9_-]+)", rows[0][0]).group(1); import hashlib
+    db.execute("UPDATE login_links SET expires=1 WHERE token_hash=?", (hashlib.sha256(tok2.encode()).hexdigest(),)); db.commit()
+    s, j, _, _ = req("POST", "/api/auth/magic/confirm", {"token": tok2}); ok(s == 401 and "expirou" in j.get("error", ""), "link vencido é recusado", j)
+    s, j, _, _ = req("POST", "/api/auth/magic/confirm", {"token": "x" * 40}); ok(s == 401, "link inventado é recusado")
+    for _ in range(4): s, j, _, _ = req("POST", "/api/auth/magic", {"email": "admin@x.com"})
+    ok(s == 429, "pedidos repetidos de link são limitados", s)
     s, _, _, _ = req("POST", "/api/auth/login", {"email": "x"}, h={"Origin": "https://appleid.apple.com"}); ok(s == 403, "outras rotas continuam recusando origem externa")
 finally:
     proc.send_signal(signal.SIGTERM)

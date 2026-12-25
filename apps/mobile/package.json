@@ -1,6 +1,6 @@
 {
   "name": "m3d-qxmind-mobile",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "App Android e iOS (Capacitor) da galeria QXMind.",
   "private": true,
   "scripts": {

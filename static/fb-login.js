@@ -14,9 +14,9 @@ async function signIn(cfg,id,next){const a=await init(cfg);
  return finish(a,next)}
 async function resume(cfg){const next=sessionStorage.getItem('qxfb');if(!next)return false;sessionStorage.removeItem('qxfb');const a=await init(cfg);try{await a.getRedirectResult()}catch(e){throw friendly(e)}return finish(a,next)}
 /* desenha os botões numa caixa e liga os cliques; show(msg) mostra erros na tela de login */
-async function mount(box,next,label,show){let j;try{j=await (await fetch('/api/auth/oauth/providers',{credentials:'same-origin'})).json()}catch(e){return}
- const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
- box.innerHTML=(j.providers||[]).map(p=>p.via==='firebase'?'<button type="button" class="sso-b sso-'+esc(p.id)+'" data-fb="'+esc(p.id)+'">'+esc(label)+' '+esc(p.name)+'</button>':'<a class="sso-b sso-'+esc(p.id)+'" href="/api/auth/oauth/'+esc(p.id)+'/start?next='+next+'">'+esc(label)+' '+esc(p.name)+'</a>').join('');
+async function mount(box,next,label,show,cb){let j;try{j=await (await fetch('/api/auth/oauth/providers',{credentials:'same-origin'})).json()}catch(e){return}if(cb)try{cb(j)}catch(e){}
+ const ico=id=>(j.icons||{})[id]?'<img class="sso-i" src="/static/brand/sso/'+id+'.svg" alt="" width="20" height="20">':'';const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ box.innerHTML=(j.providers||[]).map(p=>p.via==='firebase'?'<button type="button" class="sso-b sso-'+esc(p.id)+'" data-fb="'+esc(p.id)+'">'+ico(p.id)+'<span>'+esc(label)+' '+esc(p.name)+'</span></button>':'<a class="sso-b sso-'+esc(p.id)+'" href="/api/auth/oauth/'+esc(p.id)+'/start?next='+next+'">'+ico(p.id)+'<span>'+esc(label)+' '+esc(p.name)+'</span></a>').join('');
  if(!j.firebase)return;box.querySelectorAll('[data-fb]').forEach(b=>b.onclick=async()=>{b.disabled=true;show('');try{await signIn(j.firebase,b.dataset.fb,next)}catch(e){show(e.message)}finally{b.disabled=false}});
  try{await resume(j.firebase)}catch(e){show(e.message)}}
 return{signIn,resume,mount}})();
